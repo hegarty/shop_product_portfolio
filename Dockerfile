@@ -1,7 +1,7 @@
 # One small, non-root image with all three binaries. The manifests choose
 # the binary by command: /app/portfolio (web), /app/sync (CronJob),
 # /app/migrate (init container).
-FROM golang:1.26.0-bookworm AS build
+FROM golang:1.26.10-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

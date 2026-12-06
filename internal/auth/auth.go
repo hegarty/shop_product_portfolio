@@ -161,7 +161,8 @@ func (a *Authenticator) IssueCookie(w http.ResponseWriter, o Operator) {
 	// Max-Age (relative), not Expires: a browser whose clock differs from
 	// the server's must not discard the cookie. Expiry is enforced
 	// server-side from the signed payload.
-	http.SetCookie(w, &http.Cookie{
+	// Secure defaults to true; only local plain-HTTP development turns it off.
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is a.SecureCookie (true in every deployment)
 		Name: CookieName, Value: enc + "." + a.sign([]byte(enc)), Path: "/", MaxAge: int(a.TTL.Seconds()),
 		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode,
 	})
@@ -169,7 +170,8 @@ func (a *Authenticator) IssueCookie(w http.ResponseWriter, o Operator) {
 
 // ClearCookie ends the browser's session.
 func (a *Authenticator) ClearCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", MaxAge: -1, //nolint:gosec // as IssueCookie
+		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
 }
 
 // Session is an authenticated request's identity.

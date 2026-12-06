@@ -7,8 +7,8 @@ every session that changes state. Public repo: no store data, no secrets.
 
 ## Repository decision
 Dedicated repo `hegarty/shop_product_portfolio` (ADR 0001; platform ADR-0017 in
-shop_docs). **Not yet published**: built as a local Git repository; creating the GitHub
-repo, adding it to `github_policy-as-code`, and pushing is the owner's step.
+shop_docs). Published 2026-12-06 (public). **Not yet in `github_policy-as-code`** — the
+owner adds it so branch protection and required checks apply.
 
 ## Implemented
 - Catalog sync (`cmd/sync`): read-only Shopify adapter (own app, 3 read scopes, write
@@ -32,7 +32,12 @@ repo, adding it to `github_policy-as-code`, and pushing is the owner's step.
 - **2026-12-06:** `make verify-twice` from clean state — **run 1 PASS, run 2 PASS**
   (13 packages, 44 tests incl. 5 browser tests; ~60 s wall time each after the first
   download).
-- `golangci-lint v2.6.2`: 0 issues. `scripts/container-smoke.sh`: PASS (image 72 MB;
+- First CI run on `main` (2026-12-06): `build` (= `make verify` on ubuntu-latest) and
+  `govulncheck` passed; `docker` failed — Trivy found 26 HIGH stdlib CVEs in Go 1.26.0 —
+  fixed by building with Go 1.26.10 (`toolchain go1.26.10`, image `golang:1.26.10-bookworm`;
+  local Trivy 0.68.1: 0 HIGH/CRITICAL); `lint` (golangci-lint `latest`) flagged an
+  unparsed `page` value in a redirect (fixed) and cookie false positives (annotated).
+- `golangci-lint` latest: 0 issues. `scripts/container-smoke.sh`: PASS (image 72 MB;
   init migration → v2; /healthz, /readyz 200; sign-in; down 1 → /readyz 503; up → 200).
 - **Verified with fixtures only:** Shopify (synthetic fake), kit BOM (synthetic CSV),
   operators, database (embedded / container Postgres).
@@ -42,7 +47,7 @@ repo, adding it to `github_policy-as-code`, and pushing is the owner's step.
   (ACTIVE).
 
 ## Rollout status: not deployed
-Prepared on local, unpushed branches:
+Prepared as open PRs (nothing merged, applied or deployed):
 - `eks-prod` `feat/product-portfolio`: ECR repo, secret shells
   `commerce-intel/shopify/devmoto-portfolio` and `commerce-intel/product-portfolio/devmoto-operators`
   (both plan: 1–2 to add), Pod Identity role (plans after the secrets exist).
@@ -55,7 +60,8 @@ Prepared on local, unpushed branches:
   (v1.1, v1.2), invoice-cost integration point, SESSION update.
 
 ## Unresolved dependencies (owner)
-1. Publish this repo; add it to `github_policy-as-code`; push/PR the four branches above.
+1. Add this repo to `github_policy-as-code`; review/merge the PRs: shop_docs#15,
+   eks-prod#30, eks-lifecycle#12, eks-prod-gitops#2.
 2. Create Dev Dashboard app `DevMoto-ProductPortfolio` (read_products, read_inventory,
    read_locations only), install it, populate its secret; populate the operators secret.
 3. Apply the eks-prod units via eks-lifecycle (never by an agent).

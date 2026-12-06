@@ -219,7 +219,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *auth.Session) 
 	}
 	s.Auth.IssueCookie(w, o)
 	s.Log.Info("login", "operator", o.ID)
-	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther)
+	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther) //nolint:gosec // safeNext allows only same-site paths (TestSafeNext)
 }
 
 // safeNext only allows same-site relative paths.
