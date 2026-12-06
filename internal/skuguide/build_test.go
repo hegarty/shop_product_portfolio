@@ -1,0 +1,144 @@
+package skuguide
+
+import (
+	"strings"
+	"testing"
+)
+
+func has(r Result, sev Severity, rule string) bool {
+	for _, i := range r.Issues {
+		if i.Severity == sev && i.Rule == rule {
+			return true
+		}
+	}
+	return false
+}
+
+// TestBuild_GuidelineExamples: the guideline's examples (as corrected in
+// v1.2) construct from their parts. Examples are fixtures, not rules: each
+// row states which written rule makes it reservable or not.
+func TestBuild_GuidelineExamples(t *testing.T) {
+	cases := []struct {
+		name       string
+		in         Input
+		want       string
+		reservable bool
+		gate       string
+	}{
+		{"§1 caliper bracket", Input{Category: "BRK", Models: []string{"UB"}, Item: []string{"CAL", "BKT"}, Attributes: []string{"SV"}}, "BRK-UB-CAL-BKT-SV", true, ""},
+		{"§5 peg bracket", Input{Category: "PEG", Models: []string{"UB"}, Item: []string{"BKT"}, Attributes: []string{"BK"}}, "PEG-UB-BKT-BK", true, ""},
+		{"§5 sprocket teeth", Input{Category: "SPR", Attributes: []string{"58T", "BK"}}, "SPR-58T-BK", true, ""},
+		{"§5 link", Input{Category: "SUS", Models: []string{"LBX"}, Item: []string{"LNK"}, Attributes: []string{"BK"}}, "SUS-LBX-LNK-BK", true, ""},
+		{"§13 ICF side battery lid", Input{Category: "BDY", Models: []string{"LBX"}, Item: []string{"BAT", "SID", "LID"}, Attributes: []string{"ICF"}}, "BDY-LBX-BAT-SID-LID-ICF", true, ""},
+		{"§13 kit suffix", Input{Category: "DMT", Item: []string{"318"}, Attributes: []string{"SV", "TI", "BB"}, Kit: true, KitBOMConfirmed: true}, "DMT-318-SV-TI-BB-KIT", true, ""},
+		{"§13 vendor kit", Input{Namespace: "MXW", Category: "BRK", Models: []string{"UB"}, Attributes: []string{"BK"}, Kit: true, KitBOMConfirmed: true}, "MXW-BRK-UB-BK-KIT", true, ""},
+		{"§1 vendor two-pack", Input{Namespace: "mxw", Category: "shl", Models: []string{"ub"}, Attributes: []string{"sv"}, PackQty: 2}, "MXW-SHL-UB-SV-2PK", true, ""},
+		{"v1.2 corrected handlebar", Input{Category: "HBR", Item: []string{"V3"}, Attributes: []string{"GLS", "BK"}}, "HBR-V3-GLS-BK", true, ""},
+		{"§1 two-model peg bracket is gated on model order", Input{Category: "PEG", Models: []string{"LBX", "ER"}, Item: []string{"BKT"}, Attributes: []string{"BK"}}, "PEG-LBX-ER-BKT-BK", false, "D2"},
+		{"live 1PK is gated", Input{Namespace: "MXW", Category: "SHL", Models: []string{"UB"}, Attributes: []string{"SV"}, PackQty: 1}, "MXW-SHL-UB-SV-1PK", false, "D3"},
+		{"undocumented fitment code is gated", Input{Category: "BDY", Models: []string{"YZ"}, Item: []string{"IGN", "CVR"}, Attributes: []string{"ICF"}}, "BDY-YZ-IGN-CVR-ICF", false, "D1"},
+		{"undefined vendor namespace is gated", Input{Namespace: "CGX", Category: "BDY", Item: []string{"DECAL"}}, "CGX-BDY-DECAL", false, "D4"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := Build(c.in)
+			if r.SKU != c.want {
+				t.Fatalf("SKU = %q, want %q", r.SKU, c.want)
+			}
+			if r.Reservable() != c.reservable {
+				t.Fatalf("Reservable = %v, want %v; issues %+v", r.Reservable(), c.reservable, r.Issues)
+			}
+			if c.gate != "" && !has(r, Gated, c.gate) {
+				t.Fatalf("expected gate %s, issues %+v", c.gate, r.Issues)
+			}
+			if r.Version != Version {
+				t.Fatalf("version %q", r.Version)
+			}
+		})
+	}
+}
+
+// TestBuild_RejectsWrittenRuleViolations covers each written rule that
+// blocks a reservation.
+func TestBuild_RejectsWrittenRuleViolations(t *testing.T) {
+	cases := []struct {
+		name string
+		in   Input
+		rule string
+	}{
+		{"missing category", Input{Item: []string{"BKT"}}, "§1"},
+		{"KIT as leading category", Input{Category: "KIT", Item: []string{"TI"}}, "§11"},
+		{"unknown category", Input{Category: "BKT", Item: []string{"SV"}}, "§3"},
+		{"ACC without review", Input{Category: "ACC", Item: []string{"STK"}}, "§3"},
+		{"GLS as model", Input{Category: "HBR", Models: []string{"GLS"}, Attributes: []string{"BK"}}, "§4"},
+		{"duplicate model", Input{Category: "PEG", Models: []string{"UB", "UB"}, Attributes: []string{"BK"}}, "§4"},
+		{"punctuation", Input{Category: "DMT", Item: []string{"31.8"}, Attributes: []string{"BK"}}, "§6"},
+		{"filler", Input{Category: "BRK", Item: []string{"ROTOR", "BOLTS"}}, "§6"},
+		{"KIT token in attributes", Input{Category: "BRK", Attributes: []string{"BK", "KIT"}}, "§11"},
+		{"pack code typed as attribute", Input{Category: "SHL", Attributes: []string{"SV", "2PK"}}, "§5"},
+		{"kit without BOM confirmation", Input{Category: "BRK", Attributes: []string{"BK"}, Kit: true}, "§11"},
+		{"kit and multipack", Input{Category: "BRK", Attributes: []string{"BK"}, Kit: true, KitBOMConfirmed: true, PackQty: 4}, "§11"},
+		{"nothing distinguishing", Input{Category: "BRK", Models: []string{"UB"}}, "§1"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := Build(c.in)
+			if r.Reservable() {
+				t.Fatalf("%q should not be reservable", r.SKU)
+			}
+			if !has(r, Error, c.rule) {
+				t.Fatalf("expected error under %s, got %+v", c.rule, r.Issues)
+			}
+		})
+	}
+}
+
+func TestBuild_Warnings(t *testing.T) {
+	r := Build(Input{Category: "BDY", Models: []string{"LBX"}, Item: []string{"IGN", "CVR"}, Attributes: []string{"CF"}})
+	if !r.Reservable() || !has(r, Warning, "§12") {
+		t.Fatalf("CF should warn (genuine vs imitation), not block: %+v", r.Issues)
+	}
+	long := Build(Input{Category: "BRK", Models: []string{"UB"}, Item: []string{"RES", "MNT", "PIVOT"}, Attributes: []string{"TI", "BLT", "CH"}, Kit: true, KitBOMConfirmed: true})
+	if !has(long, Warning, "§6") || !long.Reservable() {
+		t.Fatalf("over-25 should warn, not block: %q %+v", long.SKU, long.Issues)
+	}
+	acc := Build(Input{Category: "ACC", Item: []string{"STK"}, CategoryReviewed: true})
+	if !acc.Reservable() {
+		t.Fatalf("reviewed ACC should be reservable: %+v", acc.Issues)
+	}
+}
+
+func TestProtectedNamespaces(t *testing.T) {
+	for _, s := range []string{"sku-abc", "SKU-ABC", "DM-KEYCH-BK", "dm-x"} {
+		if CheckNotProtected(s) == "" {
+			t.Errorf("%q should be protected", s)
+		}
+	}
+	if CheckNotProtected("BRK-UB-CAL-BKT-SV") != "" {
+		t.Error("house SKU flagged as protected")
+	}
+	cases := map[string]string{"sku-7f3a9c": "sku- protected", "DM-KEYCH-BK": "DM- protected", "MXW-31.8-MM-DIR": "MXW- vendor namespace",
+		"": "blank — flag for review (§2)", "UB-TI-BB-KIT": "legacy — eligible for an approved mapping (§2)", "BRK-UB-LVR-BK": "category BRK"}
+	for in, want := range cases {
+		if got := Namespace(in); got != want {
+			t.Errorf("Namespace(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestKey_ComparisonRule(t *testing.T) {
+	if Key(" brk-ub-lvr-bk ") != Key("BRK-UB-LVR-BK") {
+		t.Fatal("case/whitespace variants must collide")
+	}
+	if Key("BRK-UB-LVR-BK") == Key("BRK-UB-LVR-SV") {
+		t.Fatal("different SKUs must not collide")
+	}
+}
+
+func TestOpenDecisionsAreReferenced(t *testing.T) {
+	for _, d := range OpenDecisions {
+		if !strings.HasPrefix(d.ID, "D") || d.Question == "" || d.Evidence == "" {
+			t.Errorf("incomplete decision %+v", d)
+		}
+	}
+}
