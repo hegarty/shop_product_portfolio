@@ -1,0 +1,11 @@
+{{define "title"}}Suppliers · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<h1>Suppliers</h1>
+{{if $.Session.Operator.Can "supplier:write"}}<p><a class="button" href="/suppliers/new" data-testid="new-supplier">Create a supplier</a></p>{{end}}
+<table data-testid="suppliers">
+  <thead><tr><th>Name</th><th>Contact</th><th>Inventory items</th><th>Created</th></tr></thead>
+  <tbody>{{range .Suppliers}}
+    <tr data-testid="supplier-row"><td><a href="/suppliers/{{.ID}}">{{.Name}}</a></td><td>{{.ContactEmail}}</td><td>{{.ItemCount}}</td><td>{{when .CreatedAt}} by {{.CreatedBy}}</td></tr>
+  {{else}}<tr><td colspan="4">No suppliers yet.</td></tr>{{end}}</tbody>
+</table>
+{{end}}{{end}}

@@ -31,7 +31,8 @@ func Decimal(s string) (*big.Rat, error) {
 		return nil, fmt.Errorf("economics: empty decimal")
 	}
 	for i, r := range s {
-		if !(r >= '0' && r <= '9' || r == '.' || (r == '-' && i == 0)) {
+		digit, dot, sign := r >= '0' && r <= '9', r == '.', r == '-' && i == 0
+		if !digit && !dot && !sign {
 			return nil, fmt.Errorf("economics: invalid decimal %q", s)
 		}
 	}

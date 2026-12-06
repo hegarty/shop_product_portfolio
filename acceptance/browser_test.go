@@ -1,0 +1,493 @@
+// Package acceptance drives the real UI in a real, pinned Chromium (go-rod
+// downloads the revision its go.mod version pins) against the deterministic
+// harness: isolated migrated Postgres, the synthetic Shopify fake, a fixed
+// clock. Tests act as an operator: open pages, fill forms, click, read
+// feedback, reload. The database is used only for independent assertions.
+//
+// On failure a screenshot and the page HTML are written to artifacts/
+// (synthetic data only; no credentials are ever rendered into pages).
+package acceptance
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/launcher"
+	"github.com/go-rod/rod/lib/proto"
+
+	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
+	"github.com/hegarty/shop_product_portfolio/internal/harness"
+	"github.com/hegarty/shop_product_portfolio/internal/shopify/shopifyfake"
+	"github.com/hegarty/shop_product_portfolio/internal/testenv"
+)
+
+var browser *rod.Browser
+
+func TestMain(m *testing.M) {
+	l := launcher.New().Revision(launcher.RevisionDefault).Headless(true).Leakless(true).
+		Set("disable-gpu").Set("no-first-run").Set("lang", "en-US")
+	if os.Getenv("CI") != "" {
+		l = l.NoSandbox(true)
+	}
+	u, err := l.Launch()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "acceptance: launching pinned Chromium", launcher.RevisionDefault, ":", err)
+		os.Exit(1)
+	}
+	browser = rod.New().ControlURL(u)
+	if err := browser.Connect(); err != nil {
+		fmt.Fprintln(os.Stderr, "acceptance: connect:", err)
+		os.Exit(1)
+	}
+	code := testenv.Main(m)
+	_ = browser.Close()
+	l.Cleanup()
+	os.Exit(code)
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// ui is one operator's browser session.
+type ui struct {
+	t        *testing.T
+	app      *harness.App
+	base     *rod.Page
+	captured bool
+}
+
+// page bounds each browser operation, not the whole test.
+func (u *ui) pg() *rod.Page { return u.base.Timeout(15 * time.Second) }
+
+func open(t *testing.T, app *harness.App, operator string) *ui {
+	t.Helper()
+	inc := browser.MustIncognito()
+	page := inc.MustPage("")
+	u := &ui{t: t, app: app}
+	// Turn rod's Must* panics into test failures with a capture.
+	u.base = page.WithPanic(func(v interface{}) {
+		u.capture()
+		t.Fatalf("browser: %v", v)
+	})
+	t.Cleanup(func() {
+		if t.Failed() && !u.captured {
+			u.capture()
+		}
+		_ = inc.Close()
+	})
+	_ = proto.BrowserGrantPermissions{Origin: app.URL, Permissions: []proto.BrowserPermissionType{
+		proto.BrowserPermissionTypeClipboardReadWrite, proto.BrowserPermissionTypeClipboardSanitizedWrite}}.Call(inc)
+	u.goTo("/login")
+	u.fill(`input[name=operator]`, operator)
+	u.fill(`input[name=password]`, harness.Password)
+	u.clickNav(`[data-testid=login-submit]`)
+	if got := u.text(`[data-testid=operator]`); !strings.Contains(got, operator) {
+		t.Fatalf("not signed in as %s: %q", operator, got)
+	}
+	return u
+}
+
+func (u *ui) capture() {
+	u.captured = true
+	dir := filepath.Join("..", "artifacts")
+	_ = os.MkdirAll(dir, 0o755)
+	name := regexp.MustCompile(`[^A-Za-z0-9_-]+`).ReplaceAllString(u.t.Name(), "_")
+	p := u.base.Timeout(5 * time.Second)
+	if b, err := p.Screenshot(true, nil); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, name+".png"), b, 0o644)
+	}
+	if h, err := p.HTML(); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, name+".html"), []byte(h), 0o644)
+	}
+	if info, err := p.Info(); err == nil {
+		u.t.Logf("page at failure: %s (artifacts/%s.{png,html})", info.URL, name)
+	}
+}
+
+func (u *ui) goTo(path string) {
+	u.t.Helper()
+	u.pg().MustNavigate(u.app.URL + path).MustWaitLoad()
+}
+
+func (u *ui) clickNav(sel string) {
+	u.t.Helper()
+	wait := u.pg().MustWaitNavigation()
+	u.pg().MustElement(sel).MustClick()
+	wait()
+	u.pg().MustWaitLoad()
+}
+
+func (u *ui) reload() {
+	u.t.Helper()
+	u.pg().MustReload().MustWaitLoad()
+}
+
+func (u *ui) fill(sel, v string) {
+	u.t.Helper()
+	el := u.pg().MustElement(sel)
+	el.MustSelectAllText().MustInput("")
+	if v != "" {
+		el.MustInput(v)
+	}
+}
+
+func (u *ui) choose(sel, value string) {
+	u.t.Helper()
+	if err := u.pg().MustElement(sel).Select([]string{fmt.Sprintf(`option[value=%q]`, value)}, true, rod.SelectorTypeCSSSector); err != nil {
+		u.t.Fatalf("select %s=%s: %v", sel, value, err)
+	}
+}
+
+func (u *ui) check(sel string, on bool) {
+	u.t.Helper()
+	el := u.pg().MustElement(sel)
+	if el.MustProperty("checked").Bool() != on {
+		el.MustClick()
+	}
+}
+
+func (u *ui) text(sel string) string {
+	u.t.Helper()
+	return strings.TrimSpace(u.pg().MustElement(sel).MustText())
+}
+
+func (u *ui) texts(sel string) []string {
+	u.t.Helper()
+	var out []string
+	for _, el := range u.pg().MustElements(sel) {
+		out = append(out, strings.TrimSpace(el.MustText()))
+	}
+	return out
+}
+
+func (u *ui) has(sel string) bool {
+	u.t.Helper()
+	ok, _, err := u.pg().Has(sel)
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return ok
+}
+
+func (u *ui) path() string {
+	u.t.Helper()
+	pu, _ := url.Parse(u.pg().MustInfo().URL)
+	return pu.Path
+}
+
+func numOf(gid string) string { return gid[strings.LastIndex(gid, "/")+1:] }
+
+// TestBrowser_CatalogBrowseAndDetail: browse with pagination; standalone,
+// multi-variant and kit products are distinct; kit components show
+// quantities and an unresolved component; economics and inventory states
+// render as specified.
+func TestBrowser_CatalogBrowseAndDetail(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	u := open(t, e.StartApp(), harness.Viewer)
+
+	u.goTo("/catalog")
+	total := 8 + fixtures.FillerCount
+	if got := u.text(`[data-testid=page-indicator]`); got != "Page 1 of 2" {
+		t.Fatalf("pager: %q", got)
+	}
+	if n := len(u.pg().MustElements(`[data-testid=product-row]`)); n != 25 {
+		t.Fatalf("rows on page 1: %d", n)
+	}
+	kind := func(prod string) string {
+		return u.text(fmt.Sprintf(`[data-product="%s"] [data-testid=kind]`, numOf(prod)))
+	}
+	if kind(fixtures.ProdBracket) != "standalone" || kind(fixtures.ProdPegs) != "multi-variant" || kind(fixtures.ProdKit) != "kit" {
+		t.Fatalf("kinds: %s %s %s", kind(fixtures.ProdBracket), kind(fixtures.ProdPegs), kind(fixtures.ProdKit))
+	}
+	u.clickNav(`[data-testid=next-page]`)
+	if got := u.text(`[data-testid=page-indicator]`); got != "Page 2 of 2" {
+		t.Fatalf("page 2: %q", got)
+	}
+	if n := len(u.pg().MustElements(`[data-testid=product-row]`)); n != total-25 {
+		t.Fatalf("rows on page 2: %d", n)
+	}
+	u.clickNav(`[data-testid=prev-page]`)
+
+	// Multi-variant product: two distinct variants with their own items.
+	u.clickNav(fmt.Sprintf(`[data-product="%s"] [data-testid=product-link]`, numOf(fixtures.ProdPegs)))
+	if skus := u.texts(`[data-testid=variant-sku]`); fmt.Sprint(skus) != "[PEG-UB-BK PEG-UB-SV]" {
+		t.Fatalf("variant SKUs %v", skus)
+	}
+	if m := u.text(fmt.Sprintf(`[data-item="%s"] [data-testid=margin]`, numOf(fixtures.ItemPegBlack))); m != "57.75 USD (64.9%)" {
+		t.Fatalf("peg margin %q", m)
+	}
+	if m := u.text(fmt.Sprintf(`[data-item="%s"] [data-testid=margin]`, numOf(fixtures.ItemPegSilv))); !strings.Contains(m, "no cost") {
+		t.Fatalf("missing cost must be explicit: %q", m)
+	}
+
+	// Kit: components with quantities, unresolved component, incomplete cost.
+	u.goTo("/catalog/products/" + numOf(fixtures.ProdKit))
+	if n := len(u.pg().MustElements(`[data-testid=component]`)); n != 3 {
+		t.Fatalf("components %d", n)
+	}
+	if q := u.texts(`[data-testid=component-qty]`); fmt.Sprint(q) != "[1 2 1]" {
+		t.Fatalf("quantities %v", q)
+	}
+	if !u.has(`[data-testid=unresolved]`) {
+		t.Fatal("unresolved component not shown")
+	}
+	if c := u.text(`[data-testid=kit-cost]`); !strings.Contains(c, "incomplete") || !strings.Contains(c, "SPR-TI-BB-4PK") {
+		t.Fatalf("kit cost %q", c)
+	}
+
+	// Currency mismatch and blank SKU.
+	u.goTo("/catalog/products/" + numOf(fixtures.ProdCAD))
+	if m := u.text(`[data-testid=margin]`); !strings.Contains(m, "different currencies") {
+		t.Fatalf("currency mismatch: %q", m)
+	}
+	u.goTo("/catalog/products/" + numOf(fixtures.ProdBlank))
+	if s := u.text(`[data-testid=variant-sku]`); !strings.Contains(s, "blank SKU") {
+		t.Fatalf("blank SKU: %q", s)
+	}
+
+	// Inventory: distinct metrics, reported zero vs no data.
+	u.goTo("/catalog/products/" + numOf(fixtures.ProdBracket))
+	u.clickNav(`[data-testid=item-link]`)
+	level := func(loc, metric string) (string, string) {
+		el := u.pg().MustElement(fmt.Sprintf(`[data-testid=level][data-location=%q][data-metric=%q]`, loc, metric))
+		return *el.MustAttribute("data-state"), strings.TrimSpace(el.MustElement(`[data-testid=level-value]`).MustText())
+	}
+	if s, v := level("Main Warehouse", "on_hand"); s != "reported" || v != "10" {
+		t.Fatalf("warehouse on hand %s %s", s, v)
+	}
+	if s, v := level("Main Warehouse", "available"); s != "reported" || v != "8" {
+		t.Fatalf("warehouse available %s %s", s, v)
+	}
+	if s, v := level("Overflow Shelf", "on_hand"); s != "reported" || v != "0" {
+		t.Fatalf("reported zero %s %s", s, v)
+	}
+	if s, v := level("Partner Fulfilment", "on_hand"); s != "no_data" || v != "no data" {
+		t.Fatalf("missing %s %s", s, v)
+	}
+	if n := len(u.pg().MustElements(`[data-testid=history-row]`)); n != 4 {
+		t.Fatalf("history rows %d", n)
+	}
+}
+
+// TestBrowser_ReserveSKU: preview shows the guideline version and issues;
+// invalid, gated and existing-Shopify SKUs cannot be reserved; a valid one
+// is reserved, copyable, persists across reload, and reconciles once it
+// appears in Shopify.
+func TestBrowser_ReserveSKU(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartApp()
+	u := open(t, app, harness.Reserver)
+
+	u.goTo("/skus")
+	u.clickNav(`[data-testid=new-sku]`)
+	if v := u.text(`[data-testid=guideline-version]`); !strings.Contains(v, "v1.2") {
+		t.Fatalf("version not shown: %q", v)
+	}
+
+	// Invalid: punctuation is rejected, no reserve button.
+	u.choose(`[data-testid=category]`, "DMT")
+	u.fill(`[data-testid=item]`, "31.8")
+	u.fill(`[data-testid=attributes]`, "BK")
+	u.clickNav(`[data-testid=preview]`)
+	if !u.has(`[data-testid=issue][data-severity=error][data-rule="§6"]`) || u.has(`[data-testid=reserve]`) {
+		t.Fatal("invalid input should show a §6 error and no reserve button")
+	}
+
+	// Gated: two fitment codes (model order is an open decision).
+	u.choose(`[data-testid=category]`, "PEG")
+	u.fill(`[data-testid=item]`, "BKT")
+	u.check(`[data-testid=model-LBX]`, true)
+	u.check(`[data-testid=model-ER]`, true)
+	u.clickNav(`[data-testid=preview]`)
+	if !u.has(`[data-testid=issue][data-severity=gated][data-rule=D2]`) || u.has(`[data-testid=reserve]`) {
+		t.Fatal("multi-model should be gated on D2")
+	}
+	u.check(`[data-testid=model-LBX]`, false)
+	u.check(`[data-testid=model-ER]`, false)
+
+	// Existing Shopify SKU (entered in lower case).
+	u.choose(`[data-testid=category]`, "BRK")
+	u.check(`[data-testid=model-UB]`, true)
+	u.fill(`[data-testid=item]`, "cal bkt")
+	u.fill(`[data-testid=attributes]`, "sv")
+	u.clickNav(`[data-testid=preview]`)
+	if c := u.text(`[data-testid=conflict]`); !strings.Contains(c, "BRK-UB-CAL-BKT-SV") || u.has(`[data-testid=reserve]`) {
+		t.Fatalf("existing Shopify SKU not refused: %q", c)
+	}
+
+	// Valid.
+	u.fill(`[data-testid=item]`, "RTR")
+	u.fill(`[data-testid=attributes]`, "220")
+	u.fill(`[data-testid=note]`, "220 mm rotor, new product")
+	u.clickNav(`[data-testid=preview]`)
+	if s := u.text(`[data-testid=preview-sku]`); s != "BRK-UB-RTR-220" {
+		t.Fatalf("preview %q", s)
+	}
+	u.clickNav(`[data-testid=reserve]`)
+	if !strings.HasPrefix(u.path(), "/skus/") || !strings.Contains(u.text(`[data-testid=flash]`), "Reserved") {
+		t.Fatalf("not on reservation page: %s", u.path())
+	}
+	if v := *u.pg().MustElement(`[data-testid=reserved-sku]`).MustAttribute("value"); v != "BRK-UB-RTR-220" {
+		t.Fatalf("reserved %q", v)
+	}
+	u.pg().MustElement(`[data-testid=copy]`).MustClick()
+	if err := u.pg().Wait(rod.Eval(`() => document.querySelector("[data-testid=copy-feedback]").textContent.length > 0`)); err != nil {
+		t.Fatal(err)
+	}
+	if fb := u.text(`[data-testid=copy-feedback]`); !strings.Contains(fb, "Copied BRK-UB-RTR-220") && !strings.Contains(fb, "Selected") {
+		t.Fatalf("copy feedback %q", fb)
+	}
+	reservationPath := u.path()
+	u.reload()
+	if u.text(`[data-testid=reservation-version]`) != "v1.2" || u.text(`[data-testid=status]`) != "reserved" || u.text(`[data-testid=reserved-by]`) != harness.Reserver {
+		t.Fatal("reservation did not persist with its version and actor")
+	}
+	var dbVersion string
+	_ = e.Pool.QueryRow(context.Background(), `SELECT guideline_version FROM sku_reservations WHERE sku='BRK-UB-RTR-220'`).Scan(&dbVersion)
+	if dbVersion != "1.2" {
+		t.Fatalf("stored version %q", dbVersion)
+	}
+
+	// Reserving it again from a fresh form is refused.
+	u.goTo("/skus/new")
+	u.choose(`[data-testid=category]`, "BRK")
+	u.check(`[data-testid=model-UB]`, true)
+	u.fill(`[data-testid=item]`, "RTR")
+	u.fill(`[data-testid=attributes]`, "220")
+	u.clickNav(`[data-testid=preview]`)
+	if c := u.text(`[data-testid=conflict]`); !strings.Contains(c, "already reserved") {
+		t.Fatalf("second reservation of the same SKU: %q", c)
+	}
+
+	// The operator creates the product in Shopify; the sync reconciles.
+	e.Shop.Update(func(s *catalog.Snapshot) {
+		s.Products = append(s.Products, catalog.Product{ID: "gid://shopify/Product/8001", Handle: "rotor", Title: "Ultra Bee 220 Rotor", Vendor: "DevMoto", Status: "DRAFT",
+			Variants: []catalog.Variant{{ID: "gid://shopify/ProductVariant/8101", Title: "Default Title", Position: 1, SKU: ptr("BRK-UB-RTR-220"), Price: "60.00",
+				InventoryItem: catalog.InventoryItem{ID: "gid://shopify/InventoryItem/8201", Tracked: true}}}})
+	})
+	e.Sync()
+	u.goTo(reservationPath)
+	if u.text(`[data-testid=status]`) != "matched" || !strings.Contains(u.text(`[data-testid=matched]`), "gid://shopify/InventoryItem/8201") {
+		t.Fatalf("not reconciled: %s", u.text(`[data-testid=status]`))
+	}
+}
+
+// TestBrowser_AmbiguousReconciliation: two Shopify variants carry the
+// reserved SKU — the page shows both candidates and attaches neither.
+func TestBrowser_AmbiguousReconciliation(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartApp()
+	api := app.Login(t, harness.Reserver)
+	res := api.Post(t, "/skus", url.Values{"category": {"BRK"}, "item": {"LVR"}, "attributes": {"SV"}, "idempotency_key": {"amb"}})
+	_ = res.Body.Close()
+	loc := res.Header.Get("Location")
+	e.Shop.Update(func(s *catalog.Snapshot) {
+		s.Products = append(s.Products, catalog.Product{ID: "gid://shopify/Product/8002", Handle: "lever", Title: "Lever Twin", Vendor: "DevMoto", Status: "DRAFT",
+			Variants: []catalog.Variant{
+				{ID: "gid://shopify/ProductVariant/8102", Title: "A", Position: 1, SKU: ptr("BRK-LVR-SV"), InventoryItem: catalog.InventoryItem{ID: "gid://shopify/InventoryItem/8202"}},
+				{ID: "gid://shopify/ProductVariant/8103", Title: "B", Position: 2, SKU: ptr("brk-lvr-sv"), InventoryItem: catalog.InventoryItem{ID: "gid://shopify/InventoryItem/8203"}}}})
+	})
+	e.Sync()
+	u := open(t, app, harness.Viewer)
+	u.goTo(strings.Split(loc, "?")[0])
+	if u.text(`[data-testid=status]`) != "conflict" || u.has(`[data-testid=matched]`) {
+		t.Fatal("ambiguous match must surface as a conflict")
+	}
+	c := u.text(`[data-testid=conflicts]`)
+	if !strings.Contains(c, "InventoryItem/8202") || !strings.Contains(c, "InventoryItem/8203") {
+		t.Fatalf("candidates not listed: %q", c)
+	}
+}
+
+// TestBrowser_SupplierAttach: create a supplier, attach two inventory items,
+// reload, repeat the request, then change SKU and title in Shopify.
+func TestBrowser_SupplierAttach(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartApp()
+	u := open(t, app, harness.Editor)
+
+	u.goTo("/suppliers")
+	u.clickNav(`[data-testid=new-supplier]`)
+	u.fill(`[data-testid=supplier-name]`, "Acme Machining")
+	u.fill(`[data-testid=supplier-email]`, "orders@acme.example")
+	u.clickNav(`[data-testid=supplier-submit]`)
+	if u.text(`[data-testid=supplier-title]`) != "Acme Machining" {
+		t.Fatal("supplier not created")
+	}
+	supplierPath := u.path()
+	u.check(`[data-testid=pick-`+numOf(fixtures.ItemBracket)+`]`, true)
+	u.check(`[data-testid=pick-`+numOf(fixtures.ItemPegBlack)+`]`, true)
+	u.clickNav(`[data-testid=attach-submit]`)
+	if f := u.text(`[data-testid=flash]`); !strings.Contains(f, "Attached 2") {
+		t.Fatalf("flash %q", f)
+	}
+	u.reload()
+	if skus := u.texts(`[data-testid=linked-sku]`); len(skus) != 2 {
+		t.Fatalf("linked after reload %v", skus)
+	}
+	if !u.pg().MustElement(`[data-testid=pick-` + numOf(fixtures.ItemBracket) + `]`).MustProperty("disabled").Bool() {
+		t.Fatal("already linked items should be disabled in the picker")
+	}
+
+	// Retry the same submission (e.g. a resent request): no duplicate links.
+	api := app.Login(t, harness.Editor)
+	res := api.Post(t, supplierPath+"/items", url.Values{"item": {numOf(fixtures.ItemBracket), numOf(fixtures.ItemPegBlack)}})
+	_ = res.Body.Close()
+	if !strings.Contains(res.Header.Get("Location"), "attached=0&already=2") {
+		t.Fatalf("retry result %q", res.Header.Get("Location"))
+	}
+	if n := testenv.Count(t, e.Pool, "supplier_inventory_items"); n != 2 {
+		t.Fatalf("links in DB %d", n)
+	}
+
+	// Shopify renames the product and changes the SKU; the link follows the item.
+	e.Shop.Update(func(s *catalog.Snapshot) {
+		shopifyfake.FindProduct(s, fixtures.ProdPegs).Title = "Foot Pegs Gen 2"
+		shopifyfake.FindVariant(s, "PEG-UB-BK").SKU = ptr("PEG-UB-BK-V2")
+	})
+	e.Sync()
+	u.goTo(supplierPath)
+	row := u.pg().MustElement(`[data-testid=linked-item][data-item="` + numOf(fixtures.ItemPegBlack) + `"]`)
+	if s := strings.TrimSpace(row.MustElement(`[data-testid=linked-sku]`).MustText()); s != "PEG-UB-BK-V2" {
+		t.Fatalf("linked SKU %q", s)
+	}
+	if s := strings.TrimSpace(row.MustElement(`[data-testid=linked-title]`).MustText()); s != "Foot Pegs Gen 2" {
+		t.Fatalf("linked title %q", s)
+	}
+	// And it shows on the product page.
+	u.goTo("/catalog/products/" + numOf(fixtures.ProdPegs))
+	if s := u.text(fmt.Sprintf(`[data-item="%s"] [data-testid=variant-suppliers]`, numOf(fixtures.ItemPegBlack))); !strings.Contains(s, "Acme Machining") {
+		t.Fatalf("supplier not shown on product: %q", s)
+	}
+}
+
+// TestBrowser_ViewerCannotWrite: write entry points are hidden and refused.
+func TestBrowser_ViewerCannotWrite(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	u := open(t, e.StartApp(), harness.Viewer)
+	u.goTo("/skus")
+	if u.has(`[data-testid=new-sku]`) {
+		t.Fatal("viewer sees the reserve entry point")
+	}
+	u.goTo("/skus/new")
+	if m := u.text(`[data-testid=error-message]`); !strings.Contains(m, "role does not allow") {
+		t.Fatalf("viewer reached the form: %q", m)
+	}
+	u.goTo("/suppliers")
+	if u.has(`[data-testid=new-supplier]`) {
+		t.Fatal("viewer sees the create-supplier entry point")
+	}
+}

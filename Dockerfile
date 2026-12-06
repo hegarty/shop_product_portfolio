@@ -1,0 +1,19 @@
+# One small, non-root image with all three binaries. The manifests choose
+# the binary by command: /app/portfolio (web), /app/sync (CronJob),
+# /app/migrate (init container).
+FROM golang:1.26.0-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG VERSION=dev
+RUN for b in portfolio sync migrate; do \
+      CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/$b ./cmd/$b || exit 1; \
+    done
+
+FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
+COPY --from=build /out/portfolio /out/sync /out/migrate ./
+USER nonroot:nonroot
+EXPOSE 8080
+ENTRYPOINT ["/app/portfolio"]

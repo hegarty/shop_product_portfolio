@@ -1,0 +1,45 @@
+{{define "title"}}{{.Page.Product.Title}} · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}{{$feed := .CompositionFeed}}
+<p><a href="/catalog">← Catalog</a></p>
+<h1 data-testid="product-title">{{.Product.Title}}</h1>
+<p class="muted">{{.Product.Vendor}} · {{.Product.Status}} · handle <code>{{.Product.Handle}}</code> · Shopify ID <code data-testid="product-gid">{{.Product.ID}}</code>
+{{if .Product.Removed}} · <span class="badge warn">no longer in Shopify</span>{{end}}</p>
+<p class="muted">{{len .Variants}} variant{{if ne (len .Variants) 1}}s{{end}}. Variants are alternative sellable options of this product; kit components (below a kit variant) are separate inventory items consumed together.</p>
+
+{{range .Variants}}
+<section class="card" data-testid="variant" data-item="{{num .InventoryItemID}}">
+  <h2>{{if .SKU}}<code data-testid="variant-sku">{{.SKU}}</code>{{else}}<span class="badge warn" data-testid="variant-sku">blank SKU — flag for review</span>{{end}}
+    <span class="muted">{{.Title}}</span>{{if .Removed}} <span class="badge warn">removed</span>{{end}}</h2>
+  <dl class="grid">
+    <dt>SKU namespace</dt><dd>{{skuNS .SKU}}</dd>
+    <dt>Options</dt><dd>{{range .Options}}{{.Name}}: {{.Value}}; {{end}}</dd>
+    <dt>Variant ID</dt><dd><code>{{.VariantID}}</code></dd>
+    <dt>Inventory item</dt><dd><a href="/inventory-items/{{num .InventoryItemID}}" data-testid="item-link"><code>{{.InventoryItemID}}</code></a> {{if not .Tracked}}<span class="badge">untracked</span>{{end}}</dd>
+    <dt>Price</dt><dd data-testid="price">{{if .Price}}{{.Price}} {{.PriceCur}}{{else}}—{{end}}</dd>
+    <dt>Unit cost</dt><dd data-testid="cost">{{if .Cost}}{{.Cost}} {{.CostCur}} <span class="muted">({{.CostSource}})</span>{{else}}<span class="badge warn">missing — no trusted cost source</span>{{end}}</dd>
+    <dt>Est. unit gross profit</dt><dd data-testid="margin">{{.MarginLabel}}</dd>
+    <dt>Suppliers</dt><dd data-testid="variant-suppliers">{{range .Suppliers}}<a href="/suppliers/{{.ID}}">{{.Name}}</a>; {{else}}none linked{{end}}</dd>
+    {{if gt (len .SKUHistory) 1}}<dt>SKU history</dt><dd data-testid="sku-history">{{range .SKUHistory}}<code>{{if .SKU}}{{.SKU}}{{else}}(blank){{end}}</code> from {{when .FirstSeen}}; {{end}}</dd>{{end}}
+  </dl>
+  {{if .HasBOM}}
+  <h3>Kit composition <span class="muted">— {{.CompositionSource}}, observed {{when .CompositionObserved}}</span></h3>
+  <table data-testid="kit-components">
+    <thead><tr><th>Component SKU (BOM)</th><th>Qty</th><th>Catalog item</th><th>Unit cost</th></tr></thead>
+    <tbody>{{range .Components}}
+      <tr data-testid="component"><td><code>{{.ComponentSKU}}</code></td><td data-testid="component-qty">{{.Quantity}}</td>
+        <td>{{if .InventoryItemID}}<a href="/inventory-items/{{num .InventoryItemID}}">{{.ProductTitle}}</a>{{if ne .CurrentSKU .ComponentSKU}} <span class="muted">(now <code>{{.CurrentSKU}}</code>)</span>{{end}}{{else}}<span class="badge warn" data-testid="unresolved">not in catalog</span>{{end}}</td>
+        <td>{{if .Cost}}{{.Cost}} {{.CostCur}}{{else}}<span class="badge warn">missing</span>{{end}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  <p data-testid="kit-cost">Estimated kit cost:
+    {{if eq .KitCost.Status "ok"}}<strong>{{.KitCost.Total}} {{.KitCost.Currency}}</strong>
+    {{else if eq .KitCost.Status "currency_mismatch"}}not calculated — components are costed in different currencies ({{join .KitCost.Missing ", "}})
+    {{else}}incomplete — missing cost or catalog item for {{join .KitCost.Missing ", "}}{{end}}</p>
+  {{else if .IsKitByName}}
+  <p class="notice" data-testid="composition-unavailable">Kit composition unavailable —
+    {{if $feed}}this SKU is not in the authoritative BOM feed{{else}}no authoritative BOM feed is configured{{end}}.
+    The -KIT suffix alone does not establish components.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}{{end}}

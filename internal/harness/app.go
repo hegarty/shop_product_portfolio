@@ -1,0 +1,157 @@
+package harness
+
+import (
+	"encoding/base64"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/hegarty/shop_product_portfolio/internal/auth"
+	"github.com/hegarty/shop_product_portfolio/internal/reservations"
+	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
+	"github.com/hegarty/shop_product_portfolio/internal/web"
+)
+
+// Password is every synthetic operator's password (test-only).
+const Password = "synthetic-test-password"
+
+// Operator IDs, one per role.
+const (
+	Viewer   = "viewer"
+	Reserver = "reserver"
+	Editor   = "editor"
+	Admin    = "admin"
+)
+
+// AuthConfig returns synthetic operators.
+func AuthConfig(t testing.TB) auth.Config {
+	h, err := bcrypt.GenerateFromPassword([]byte(Password), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := func(id, role string) auth.Operator {
+		return auth.Operator{ID: id, Name: strings.ToUpper(id[:1]) + id[1:], PasswordHash: string(h), Roles: []string{role}}
+	}
+	return auth.Config{
+		SessionKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
+		Operators:  []auth.Operator{op(Viewer, "viewer"), op(Reserver, "sku_reserver"), op(Editor, "supplier_editor"), op(Admin, "admin")},
+	}
+}
+
+// App is a running UI.
+type App struct {
+	URL    string // http://localhost:<port>
+	Server *web.Server
+	env    *Env
+}
+
+// StartApp serves the real handler over HTTP on localhost.
+func (e *Env) StartApp() *App {
+	t := e.T
+	a, err := auth.New(AuthConfig(t), e.Clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &web.Server{
+		Auth: a, Catalog: e.Reader(), Pool: e.Pool, Now: e.Clock.Now,
+		Reservations: &reservations.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
+		Suppliers:    &suppliers.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
+		Log:          slog.New(slog.NewJSONHandler(io.Discard, nil)),
+	}
+	h, err := srv.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(ts.URL, "http://"))
+	return &App{URL: "http://localhost:" + port, Server: srv, env: e}
+}
+
+var csrfRe = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+
+// Client is an HTTP client signed in as an operator (for API-level setup
+// and replaying form submissions).
+type Client struct {
+	*http.Client
+	Base string
+	CSRF string
+}
+
+// Login signs in over HTTP.
+func (a *App) Login(t testing.TB, operator string) *Client {
+	c := &Client{Client: &http.Client{Jar: &hostJar{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, Base: a.URL}
+	res, err := c.PostForm(a.URL+"/login", url.Values{"operator": {operator}, "password": {Password}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("login %s: HTTP %d", operator, res.StatusCode)
+	}
+	res, err = c.Get(a.URL + "/catalog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if m := csrfRe.FindSubmatch(b); m != nil {
+		c.CSRF = string(m[1])
+	}
+	return c
+}
+
+// Post submits a form with the session's CSRF token.
+func (c *Client) Post(t testing.TB, path string, v url.Values) *http.Response {
+	t.Helper()
+	if v.Get("csrf") == "" {
+		v.Set("csrf", c.CSRF)
+	}
+	res, err := c.PostForm(c.Base+path, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// hostJar keeps cookies for the single test host, including Secure ones
+// over plain HTTP (net/http/cookiejar rightly refuses those; the browser
+// accepts them on localhost, as it does through a production port-forward).
+type hostJar struct {
+	mu sync.Mutex
+	c  map[string]*http.Cookie
+}
+
+func (j *hostJar) SetCookies(_ *url.URL, cs []*http.Cookie) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.c == nil {
+		j.c = map[string]*http.Cookie{}
+	}
+	for _, c := range cs {
+		if c.MaxAge < 0 || c.Value == "" {
+			delete(j.c, c.Name)
+			continue
+		}
+		j.c[c.Name] = &http.Cookie{Name: c.Name, Value: c.Value}
+	}
+}
+
+func (j *hostJar) Cookies(*url.URL) []*http.Cookie {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var out []*http.Cookie
+	for _, c := range j.c {
+		out = append(out, c)
+	}
+	return out
+}

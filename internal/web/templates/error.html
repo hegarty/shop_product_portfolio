@@ -1,0 +1,8 @@
+{{define "title"}}Error · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<section class="narrow">
+  <h1>{{.Status}}</h1>
+  <p class="error" data-testid="error-message">{{.Message}}</p>
+  <p><a href="/catalog">Back to the catalog</a></p>
+</section>
+{{end}}{{end}}

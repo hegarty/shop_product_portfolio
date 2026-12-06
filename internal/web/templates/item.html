@@ -1,0 +1,26 @@
+{{define "title"}}Inventory item · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<p>{{if .Item.ProductID}}<a href="/catalog/products/{{num .Item.ProductID}}">← {{.Item.ProductTitle}}</a>{{else}}<a href="/catalog">← Catalog</a>{{end}}</p>
+<h1>{{if .Item.SKU}}<code data-testid="item-sku">{{.Item.SKU}}</code>{{else}}Blank SKU{{end}} <span class="muted">{{.Item.VariantTitle}}</span></h1>
+<p class="muted">Inventory item <code>{{.Item.InventoryItemID}}</code>{{if .Item.Removed}} · <span class="badge warn">no longer in Shopify</span>{{end}}</p>
+<p>Suppliers: {{range .Suppliers}}<a href="/suppliers/{{.ID}}">{{.Name}}</a>; {{else}}none linked{{end}}</p>
+
+<h2>Current stock by location</h2>
+<p class="muted">On hand is what is physically present; available to promise is what Shopify will sell. "No data" means the source never reported it — it is not zero.</p>
+<table data-testid="levels">
+  <thead><tr><th>Location</th><th>Metric</th><th>Quantity</th><th>Confirmed</th></tr></thead>
+  <tbody>{{range .States}}
+    <tr data-testid="level" data-location="{{.LocationName}}" data-metric="{{.Metric}}" data-state="{{.State}}">
+      <td>{{.LocationName}}</td><td>{{metric .Metric}}</td>
+      <td class="{{.State}}" data-testid="level-value">{{stateText .}}</td><td>{{when .LastConfirmed}}</td></tr>
+  {{end}}</tbody>
+</table>
+
+<h2>History</h2>
+<table data-testid="history">
+  <thead><tr><th>Observed</th><th>Location</th><th>Metric</th><th>Quantity</th><th>Unchanged through</th><th>Source</th></tr></thead>
+  <tbody>{{range .History}}
+    <tr data-testid="history-row"><td>{{when .FirstObserved}}</td><td>{{.LocationName}}</td><td>{{metric .Metric}}</td><td>{{.Quantity}}</td><td>{{when .LastConfirmed}}</td><td class="muted">{{.Source}}</td></tr>
+  {{else}}<tr><td colspan="6">No observations.</td></tr>{{end}}</tbody>
+</table>
+{{end}}{{end}}

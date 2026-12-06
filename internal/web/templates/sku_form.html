@@ -1,0 +1,59 @@
+{{define "title"}}Create and reserve a SKU · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<p><a href="/skus">← SKU reservations</a></p>
+<h1>Create and reserve a SKU</h1>
+<p data-testid="guideline-version">Applying <a href="{{.DocURL}}" target="_blank" rel="noopener">DevMoto SKU Construction Standard <strong>v{{$.Guideline}}</strong></a>.
+  A reservation is recorded here only: create the product, variant and inventory item in Shopify, then paste the SKU there. The catalog sync links the reservation to the variant once Shopify has it.</p>
+{{if .Error}}<p class="error" data-testid="form-error">{{.Error}}</p>{{end}}
+{{if .Conflict}}<div class="error" data-testid="conflict">{{.Conflict.Err}}: {{range .Conflict.Existing}}<code>{{.}}</code> {{end}}</div>{{end}}
+
+<form method="post" action="/skus/preview" data-testid="sku-form" class="sku-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="idempotency_key" value="{{.IdempotencyKey}}" data-testid="idempotency-key">
+  <fieldset>
+    <legend>Namespace</legend>
+    <label><input type="radio" name="namespace" value="" {{if eq .Input.Namespace ""}}checked{{end}}> House inventory</label>
+    <label><input type="radio" name="namespace" value="MXW" {{if eq .Input.Namespace "MXW"}}checked{{end}}> MXW- (MXWraps fulfilment inventory)</label>
+  </fieldset>
+  <label>Category
+    <select name="category" data-testid="category" required>
+      <option value="">— choose the most specific functional category —</option>
+      {{range .Categories}}<option value="{{.Code}}" {{if eq $.Page.Input.Category .Code}}selected{{end}}>{{.Code}} — {{.Meaning}}: {{.Note}}</option>{{end}}
+    </select></label>
+  <label class="inline"><input type="checkbox" name="category_reviewed" {{if .Input.CategoryReviewed}}checked{{end}}> I reviewed the category (required for ACC)</label>
+  <fieldset>
+    <legend>Fitment (leave empty for a truly universal item; verify against product data)</legend>
+    {{range .Models}}<label class="inline"><input type="checkbox" name="models" value="{{.Code}}" data-testid="model-{{.Code}}" {{if contains $.Page.Input.Models .Code}}checked{{end}}> {{.Code}} — {{.Meaning}}</label>{{end}}
+    <label>Other fitment codes <input name="other_models" value="{{.OtherModels}}" placeholder="e.g. YZ — gated until approved"></label>
+  </fieldset>
+  <label>Item <input name="item" value="{{.ItemText}}" data-testid="item" placeholder="e.g. CAL BKT"></label>
+  <label>Attributes, in order <input name="attributes" value="{{.AttrText}}" data-testid="attributes" placeholder="e.g. SV  or  58T BK  or  TI BB"></label>
+  <label>Pack quantity <input name="pack_qty" type="number" min="0" value="{{if .Input.PackQty}}{{.Input.PackQty}}{{end}}" data-testid="pack-qty" placeholder="multipacks only"></label>
+  <label class="inline"><input type="checkbox" name="kit" data-testid="kit" {{if .Input.Kit}}checked{{end}}> Sellable kit/bundle (-KIT)</label>
+  <label class="inline"><input type="checkbox" name="kit_bom_confirmed" data-testid="kit-bom" {{if .Input.KitBOMConfirmed}}checked{{end}}> The kit is BOM-backed in the fulfilment provider</label>
+  <label>What is this for? <input name="note" value="{{.Note}}" data-testid="note" placeholder="product / variant this SKU is for"></label>
+  <div class="actions">
+    <button type="submit" data-testid="preview">Preview</button>
+    {{if .Preview}}{{if and .Preview.Reservable (not .Conflict)}}
+      <button type="submit" formaction="/skus" class="primary" data-testid="reserve">Reserve {{.Preview.SKU}}</button>
+    {{end}}{{end}}
+  </div>
+</form>
+
+{{if .Preview}}
+<section class="card" data-testid="preview-result">
+  <h2>Preview: <code data-testid="preview-sku">{{if .Preview.SKU}}{{.Preview.SKU}}{{else}}—{{end}}</code></h2>
+  <p data-testid="preview-status">{{if and .Preview.Reservable (not .Conflict)}}Ready to reserve under guideline v{{.Preview.Version}}.{{else if .Conflict}}Not available.{{else}}Cannot be reserved yet.{{end}}</p>
+  <ul data-testid="issues">{{range .Preview.Issues}}
+    <li class="issue {{.Severity}}" data-testid="issue" data-severity="{{.Severity}}" data-rule="{{.Rule}}"><strong>{{.Severity}}</strong> ({{.Rule}}, {{.Field}}): {{.Message}}</li>
+  {{end}}</ul>
+</section>
+{{end}}
+
+<details>
+  <summary>Guideline codes and open decisions</summary>
+  <p>Abbreviations: {{range .Abbreviations}}<code>{{.Code}}</code> {{.Meaning}}; {{end}}</p>
+  <p>Open decisions (inputs that depend on them are gated):</p>
+  <ul>{{range .Decisions}}<li><strong>{{.ID}}</strong> {{.Question}} <span class="muted">{{.Evidence}}</span></li>{{end}}</ul>
+</details>
+{{end}}{{end}}

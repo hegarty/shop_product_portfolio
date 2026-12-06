@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{block "title" .}}Product Portfolio{{end}}</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/catalog">Product Portfolio</a>
+  {{if .Session}}
+  <nav>
+    <a href="/catalog">Catalog</a>
+    <a href="/skus">SKU reservations</a>
+    <a href="/suppliers">Suppliers</a>
+  </nav>
+  <form method="post" action="/logout" class="who">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <span data-testid="operator">{{.Session.Operator.Name}} ({{.Session.Operator.ID}})</span>
+    <button type="submit" class="link">Sign out</button>
+  </form>
+  {{end}}
+</header>
+{{if .Session}}
+<div class="sync {{if .Stale}}stale{{end}}" data-testid="sync-status">
+  {{if .Sync.LastSuccess}}Catalog synced from Shopify {{when .Sync.LastSuccess}}{{else}}Catalog never synced{{end}}
+  {{if .Stale}} — <strong>data may be stale</strong>{{end}}
+  {{if eq .Sync.LastStatus "failed"}} — last sync failed{{end}}
+  · Kit composition feed: <span data-testid="composition-feed">{{.Sync.CompositionStatus}}</span>
+</div>
+{{end}}
+<main>
+{{template "content" .}}
+</main>
+</body>
+</html>

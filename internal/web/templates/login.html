@@ -1,0 +1,13 @@
+{{define "title"}}Sign in · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<section class="narrow">
+  <h1>Sign in</h1>
+  {{if .Error}}<p class="error" data-testid="login-error">{{.Error}}</p>{{end}}
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <label>Operator ID <input name="operator" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" data-testid="login-submit">Sign in</button>
+  </form>
+</section>
+{{end}}{{end}}

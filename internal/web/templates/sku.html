@@ -1,0 +1,29 @@
+{{define "title"}}{{.Page.R.SKU}} · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<p><a href="/skus">← SKU reservations</a></p>
+{{if .Created}}<p class="ok" data-testid="flash">Reserved. Copy the SKU into the new variant in Shopify.</p>{{end}}
+{{if .Repeat}}<p class="notice" data-testid="flash">This form was already submitted — showing the existing reservation.</p>{{end}}
+<h1>SKU reservation</h1>
+<div class="copy">
+  <input readonly value="{{.R.SKU}}" data-testid="reserved-sku" id="reserved-sku" aria-label="Reserved SKU">
+  <button type="button" data-copy="reserved-sku" data-testid="copy">Copy</button>
+  <span data-testid="copy-feedback" aria-live="polite"></span>
+</div>
+<dl class="grid">
+  <dt>Status</dt><dd><span class="badge {{.R.Status}}" data-testid="status">{{.R.Status}}</span>
+    {{if eq .R.Status "reserved"}}<span class="muted">waiting for the SKU to appear in Shopify</span>{{end}}</dd>
+  <dt>Guideline</dt><dd data-testid="reservation-version">v{{.R.GuidelineVersion}}</dd>
+  <dt>Reserved</dt><dd>{{when .R.ReservedAt}} by <span data-testid="reserved-by">{{.R.ReservedBy}}</span></dd>
+  <dt>For</dt><dd>{{.R.Note}}</dd>
+  <dt>Inputs</dt><dd><code>{{.R.Input.Category}}</code> {{join .R.Input.Models " "}} · item {{join .R.Input.Item " "}} · attributes {{join .R.Input.Attributes " "}}{{if .R.Input.PackQty}} · pack {{.R.Input.PackQty}}{{end}}{{if .R.Input.Kit}} · kit{{end}}</dd>
+  {{if .R.MatchedInventoryItemID}}
+  <dt>In Shopify</dt><dd data-testid="matched"><a href="/inventory-items/{{num .R.MatchedInventoryItemID}}">{{.R.MatchedTitle}}</a> — inventory item <code>{{.R.MatchedInventoryItemID}}</code>, matched {{when .R.MatchedAt}}
+    {{if ne .R.CurrentSKU .R.SKU}}<br><span class="badge warn">SKU in Shopify is now <code>{{.R.CurrentSKU}}</code></span>{{end}}</dd>
+  {{end}}
+  {{if .R.Conflicts}}
+  <dt>Conflict</dt><dd data-testid="conflicts">More than one Shopify variant carries this SKU, so it was not attached to any:
+    <ul>{{range .R.Conflicts}}<li>{{.ProductTitle}} — <code>{{.SKU}}</code> (<a href="/inventory-items/{{num .InventoryItemID}}">{{.InventoryItemID}}</a>)</li>{{end}}</ul>
+    Fix the duplicate in Shopify; the next sync re-checks.</dd>
+  {{end}}
+</dl>
+{{end}}{{end}}

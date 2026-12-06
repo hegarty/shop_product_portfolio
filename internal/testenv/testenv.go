@@ -61,7 +61,7 @@ func freePort() (uint32, error) {
 		return 0, err
 	}
 	defer func() { _ = l.Close() }()
-	return uint32(l.Addr().(*net.TCPAddr).Port), nil
+	return uint32(l.Addr().(*net.TCPAddr).Port), nil //nolint:gosec // TCP ports fit in uint16
 }
 
 func ensureStarted(t testing.TB) {

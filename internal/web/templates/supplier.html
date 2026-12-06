@@ -1,0 +1,45 @@
+{{define "title"}}{{.Page.Supplier.Name}} · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}{{$linked := .Linked}}
+<p><a href="/suppliers">← Suppliers</a></p>
+{{if .Created}}<p class="ok" data-testid="flash">Supplier created.</p>{{end}}
+{{if .Attached}}<p class="ok" data-testid="flash">Attached {{.Attached}} item(s); {{.Already}} already linked.</p>{{end}}
+{{if .Error}}<p class="error" data-testid="form-error">{{.Error}}</p>{{end}}
+<h1 data-testid="supplier-title">{{.Supplier.Name}}</h1>
+<p class="muted">{{if .Supplier.ContactEmail}}{{.Supplier.ContactEmail}} · {{end}}created {{when .Supplier.CreatedAt}} by {{.Supplier.CreatedBy}}</p>
+{{if .Supplier.Notes}}<p>{{.Supplier.Notes}}</p>{{end}}
+
+<h2>Inventory items</h2>
+<p class="muted">Linked by Shopify inventory item ID; SKU and title show the catalog's current values.</p>
+<table data-testid="linked-items">
+  <thead><tr><th>SKU</th><th>Product</th><th>Inventory item</th><th>Linked</th></tr></thead>
+  <tbody>{{range .Items}}
+    <tr data-testid="linked-item" data-item="{{num .InventoryItemID}}"><td>{{if .SKU}}<code data-testid="linked-sku">{{.SKU}}</code>{{else}}(blank){{end}}</td>
+      <td>{{if .ProductID}}<a href="/catalog/products/{{num .ProductID}}" data-testid="linked-title">{{.ProductTitle}}</a>{{end}} <span class="muted">{{.VariantTitle}}</span>{{if .Removed}} <span class="badge warn">removed</span>{{end}}</td>
+      <td><a href="/inventory-items/{{num .InventoryItemID}}"><code>{{.InventoryItemID}}</code></a></td><td>{{when .LinkedAt}} by {{.LinkedBy}}</td></tr>
+  {{else}}<tr><td colspan="4">No inventory items attached.</td></tr>{{end}}</tbody>
+</table>
+
+{{if .CanWrite}}
+<h2>Attach inventory items</h2>
+<form method="post" action="/suppliers/{{.Supplier.ID}}/items" data-testid="attach-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="page" value="{{.Pager.Page}}">
+  <table>
+    <thead><tr><th></th><th>SKU</th><th>Product</th><th>Variant</th></tr></thead>
+    <tbody>{{range .Picker}}{{$id := num .InventoryItemID}}
+      <tr><td><input type="checkbox" name="item" value="{{$id}}" data-testid="pick-{{$id}}" {{if index $linked .InventoryItemID}}checked disabled{{end}}></td>
+        <td>{{if .SKU}}<code>{{.SKU}}</code>{{else}}(blank){{end}}</td><td>{{.ProductTitle}}</td><td class="muted">{{.VariantTitle}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  <button type="submit" class="primary" data-testid="attach-submit">Attach selected</button>
+</form>
+{{template "pager" .Pager}}
+{{end}}
+{{end}}{{end}}
+{{define "pager"}}
+<nav class="pager">
+  {{if gt .Page 1}}<a href="{{.Base}}?page={{add .Page -1}}" data-testid="prev-page">← Previous</a>{{end}}
+  <span>Page {{.Page}} of {{.Pages}}</span>
+  {{if lt .Page .Pages}}<a href="{{.Base}}?page={{add .Page 1}}" data-testid="next-page">Next →</a>{{end}}
+</nav>
+{{end}}

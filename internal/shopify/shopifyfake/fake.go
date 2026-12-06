@@ -20,7 +20,7 @@ import (
 )
 
 // Token is the fake's access token.
-const Token = "fake-shopify-token"
+const Token = "fake-shopify-token" //nolint:gosec // synthetic token accepted only by this in-process fake
 
 // Server is a running fake.
 type Server struct {

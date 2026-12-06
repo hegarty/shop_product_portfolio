@@ -1,0 +1,210 @@
+// Package auth authenticates operators and authorizes the two write
+// workflows.
+//
+// The platform has no identity system yet (shop_docs ADR-0007 defers it), so
+// this service uses the smallest model that keeps writes attributable:
+// named operators with bcrypt password hashes and roles, held in one
+// Secrets Manager secret (never in Git or an env var), a signed session
+// cookie, and a CSRF token on every form. Every operator write records the
+// operator ID in audit_events. Replace with the platform identity system
+// when one exists (docs/adr/0003).
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// Permission is an action a route requires.
+type Permission string
+
+// Permissions.
+const (
+	CatalogRead   Permission = "catalog:read"
+	SKUReserve    Permission = "sku:reserve"
+	SupplierWrite Permission = "supplier:write"
+)
+
+// Roles map to permissions. Every role can read the catalog.
+var Roles = map[string][]Permission{
+	"viewer":          {CatalogRead},
+	"sku_reserver":    {CatalogRead, SKUReserve},
+	"supplier_editor": {CatalogRead, SupplierWrite},
+	"admin":           {CatalogRead, SKUReserve, SupplierWrite},
+}
+
+// Operator is one person who can sign in.
+type Operator struct {
+	ID           string   `json:"id"` // stable, recorded in audit events
+	Name         string   `json:"name"`
+	PasswordHash string   `json:"password_hash"` // bcrypt
+	Roles        []string `json:"roles"`
+}
+
+// Can reports whether the operator holds a permission.
+func (o Operator) Can(p Permission) bool {
+	for _, r := range o.Roles {
+		if slices.Contains(Roles[r], p) {
+			return true
+		}
+	}
+	return false
+}
+
+// Config is the operators secret document.
+type Config struct {
+	// SessionKey signs session cookies: base64, at least 32 bytes. Rotating
+	// it signs everyone out.
+	SessionKey string     `json:"session_key"`
+	Operators  []Operator `json:"operators"`
+}
+
+// Authenticator verifies credentials and sessions.
+type Authenticator struct {
+	key       []byte
+	operators map[string]Operator
+	now       func() time.Time
+	// SecureCookie sets the cookie's Secure attribute (on by default;
+	// browsers treat http://localhost — the port-forward — as secure).
+	SecureCookie bool
+	TTL          time.Duration
+}
+
+// CookieName is the session cookie.
+const CookieName = "pp_session"
+
+// dummyHash equalizes timing for unknown operator IDs.
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("not-a-real-password"), bcrypt.MinCost)
+
+// New validates the configuration.
+func New(cfg Config, now func() time.Time) (*Authenticator, error) {
+	key, err := base64.StdEncoding.DecodeString(cfg.SessionKey)
+	if err != nil || len(key) < 32 {
+		return nil, errors.New("auth: session_key must be base64 of at least 32 bytes")
+	}
+	ops := map[string]Operator{}
+	for _, o := range cfg.Operators {
+		switch {
+		case o.ID == "" || strings.ContainsAny(o.ID, " :"):
+			return nil, fmt.Errorf("auth: invalid operator id %q", o.ID)
+		case ops[o.ID].ID != "":
+			return nil, fmt.Errorf("auth: duplicate operator %q", o.ID)
+		case !strings.HasPrefix(o.PasswordHash, "$2"):
+			return nil, fmt.Errorf("auth: operator %q: password_hash must be a bcrypt hash", o.ID)
+		}
+		for _, r := range o.Roles {
+			if _, ok := Roles[r]; !ok {
+				return nil, fmt.Errorf("auth: operator %q: unknown role %q", o.ID, r)
+			}
+		}
+		ops[o.ID] = o
+	}
+	if len(ops) == 0 {
+		return nil, errors.New("auth: no operators configured")
+	}
+	return &Authenticator{key: key, operators: ops, now: now, SecureCookie: true, TTL: 12 * time.Hour}, nil
+}
+
+// HashPassword produces a bcrypt hash for the operators secret.
+func HashPassword(pw string) (string, error) {
+	if len(pw) < 12 {
+		return "", errors.New("auth: passwords must be at least 12 characters")
+	}
+	h, err := bcrypt.GenerateFromPassword([]byte(pw), 12)
+	return string(h), err
+}
+
+// Login verifies credentials.
+func (a *Authenticator) Login(id, password string) (Operator, bool) {
+	o, ok := a.operators[id]
+	hash := []byte(o.PasswordHash)
+	if !ok {
+		hash = dummyHash
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil || !ok {
+		return Operator{}, false
+	}
+	return o, true
+}
+
+type session struct {
+	Operator string `json:"o"`
+	Expires  int64  `json:"e"`
+	CSRF     string `json:"c"`
+}
+
+func (a *Authenticator) sign(b []byte) string {
+	m := hmac.New(sha256.New, a.key)
+	m.Write(b)
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// IssueCookie starts a session for an operator.
+func (a *Authenticator) IssueCookie(w http.ResponseWriter, o Operator) {
+	tok := make([]byte, 24)
+	_, _ = rand.Read(tok)
+	exp := a.now().Add(a.TTL)
+	payload, _ := json.Marshal(session{Operator: o.ID, Expires: exp.Unix(), CSRF: base64.RawURLEncoding.EncodeToString(tok)})
+	enc := base64.RawURLEncoding.EncodeToString(payload)
+	// Max-Age (relative), not Expires: a browser whose clock differs from
+	// the server's must not discard the cookie. Expiry is enforced
+	// server-side from the signed payload.
+	http.SetCookie(w, &http.Cookie{
+		Name: CookieName, Value: enc + "." + a.sign([]byte(enc)), Path: "/", MaxAge: int(a.TTL.Seconds()),
+		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode,
+	})
+}
+
+// ClearCookie ends the browser's session.
+func (a *Authenticator) ClearCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
+}
+
+// Session is an authenticated request's identity.
+type Session struct {
+	Operator Operator
+	CSRF     string
+}
+
+// FromRequest validates the session cookie. The operator must still exist
+// in the current configuration (removing an operator revokes access).
+func (a *Authenticator) FromRequest(r *http.Request) (Session, bool) {
+	c, err := r.Cookie(CookieName)
+	if err != nil {
+		return Session{}, false
+	}
+	enc, sig, ok := strings.Cut(c.Value, ".")
+	if !ok || subtle.ConstantTimeCompare([]byte(sig), []byte(a.sign([]byte(enc)))) != 1 {
+		return Session{}, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(enc)
+	if err != nil {
+		return Session{}, false
+	}
+	var s session
+	if json.Unmarshal(raw, &s) != nil || a.now().Unix() >= s.Expires {
+		return Session{}, false
+	}
+	o, ok := a.operators[s.Operator]
+	if !ok {
+		return Session{}, false
+	}
+	return Session{Operator: o, CSRF: s.CSRF}, true
+}
+
+// ValidCSRF checks a submitted form token against the session.
+func (s Session) ValidCSRF(token string) bool {
+	return token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.CSRF)) == 1
+}

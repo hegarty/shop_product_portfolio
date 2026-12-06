@@ -99,4 +99,8 @@ var OpenDecisions = []Decision{
 		"§5/§11 show 2PK, 4PK, 6PK, 11PK; eight live SKUs end in 1PK."},
 	{"D4", "Which vendor namespaces besides MXW- are approved?",
 		"§1 allows VENDOR- prefixes but §2 defines only MXW-."},
+	// D5 is shown to operators but gates nothing: the operator chooses a
+	// §3 category, and ACC already requires a review confirmation.
+	{"D5", "What category do multi-bike titanium bolt kits use?",
+		"26 live kits start with a model code (e.g. UB-TI-BB-KIT); §11 forbids KIT- first."},
 }

@@ -1,0 +1,236 @@
+// Package web is Product Portfolio's operator UI: server-rendered HTML, no
+// client framework. Every route is declared in Routes() with the permission
+// it needs and whether it writes operator data; the acceptance suite checks
+// that table against the allowed mutation surface (exactly two write
+// workflows).
+package web
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hegarty/shop_product_portfolio/internal/auth"
+	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/dbx"
+	"github.com/hegarty/shop_product_portfolio/internal/reservations"
+	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+// Server holds the UI's dependencies.
+type Server struct {
+	Auth         *auth.Authenticator
+	Catalog      *catalog.Reader
+	Reservations *reservations.Store
+	Suppliers    *suppliers.Store
+	Pool         *pgxpool.Pool
+	Now          func() time.Time
+	Log          *slog.Logger
+	// StaleAfter marks catalog data stale when the last successful sync is
+	// older than this.
+	StaleAfter time.Duration
+	PageSize   int
+
+	pages map[string]*template.Template
+}
+
+// Write classifies what a route may change.
+type Write string
+
+// Write classes. Only WriteOperator routes may change operator data.
+const (
+	ReadOnly      Write = ""
+	WriteSession  Write = "session"  // sign in/out: changes only the cookie
+	WriteOperator Write = "operator" // one of the two operator write workflows
+)
+
+// Route is one HTTP endpoint.
+type Route struct {
+	Method, Pattern string
+	Public          bool
+	Perm            auth.Permission
+	Write           Write
+	Workflow        string // for WriteOperator routes: which workflow
+	handle          func(w http.ResponseWriter, r *http.Request, s *auth.Session)
+}
+
+// Routes is the complete HTTP surface.
+func (s *Server) Routes() []Route {
+	return []Route{
+		{Method: "GET", Pattern: "/healthz", Public: true, handle: s.healthz},
+		{Method: "GET", Pattern: "/readyz", Public: true, handle: s.readyz},
+		{Method: "GET", Pattern: "/static/", Public: true, handle: s.static},
+		{Method: "GET", Pattern: "/login", Public: true, handle: s.loginForm},
+		{Method: "POST", Pattern: "/login", Public: true, Write: WriteSession, handle: s.login},
+		{Method: "POST", Pattern: "/logout", Perm: auth.CatalogRead, Write: WriteSession, handle: s.logout},
+		{Method: "GET", Pattern: "/{$}", Perm: auth.CatalogRead, handle: s.home},
+		{Method: "GET", Pattern: "/catalog", Perm: auth.CatalogRead, handle: s.catalogList},
+		{Method: "GET", Pattern: "/catalog/products/{id}", Perm: auth.CatalogRead, handle: s.productDetail},
+		{Method: "GET", Pattern: "/inventory-items/{id}", Perm: auth.CatalogRead, handle: s.itemDetail},
+		{Method: "GET", Pattern: "/skus", Perm: auth.CatalogRead, handle: s.skuList},
+		{Method: "GET", Pattern: "/skus/new", Perm: auth.SKUReserve, handle: s.skuForm},
+		{Method: "POST", Pattern: "/skus/preview", Perm: auth.SKUReserve, handle: s.skuPreview},
+		{Method: "POST", Pattern: "/skus", Perm: auth.SKUReserve, Write: WriteOperator, Workflow: "reserve-sku", handle: s.skuReserve},
+		{Method: "GET", Pattern: "/skus/{id}", Perm: auth.CatalogRead, handle: s.skuDetail},
+		{Method: "GET", Pattern: "/suppliers", Perm: auth.CatalogRead, handle: s.supplierList},
+		{Method: "GET", Pattern: "/suppliers/new", Perm: auth.SupplierWrite, handle: s.supplierForm},
+		{Method: "POST", Pattern: "/suppliers", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierCreate},
+		{Method: "GET", Pattern: "/suppliers/{id}", Perm: auth.CatalogRead, handle: s.supplierDetail},
+		{Method: "POST", Pattern: "/suppliers/{id}/items", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierAttach},
+	}
+}
+
+// Handler builds the HTTP handler.
+func (s *Server) Handler() (http.Handler, error) {
+	if err := s.parse(); err != nil {
+		return nil, err
+	}
+	if s.PageSize == 0 {
+		s.PageSize = 25
+	}
+	if s.StaleAfter == 0 {
+		s.StaleAfter = 2 * time.Hour
+	}
+	mux := http.NewServeMux()
+	for _, rt := range s.Routes() {
+		mux.Handle(rt.Method+" "+rt.Pattern, s.wrap(rt))
+	}
+	return securityHeaders(mux), nil
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) wrap(rt Route) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && !sameOrigin(r) {
+			s.fail(w, r, nil, http.StatusForbidden, "Cross-origin form submissions are not accepted.")
+			return
+		}
+		if rt.Public {
+			rt.handle(w, r, nil)
+			return
+		}
+		sess, ok := s.Auth.FromRequest(r)
+		if !ok {
+			if r.Method == http.MethodGet {
+				http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+				return
+			}
+			s.fail(w, r, nil, http.StatusUnauthorized, "Your session has ended. Sign in again.")
+			return
+		}
+		if !sess.Operator.Can(rt.Perm) {
+			s.fail(w, r, &sess, http.StatusForbidden, "Your role does not allow this action.")
+			return
+		}
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err != nil || !sess.ValidCSRF(r.PostFormValue("csrf")) {
+				s.fail(w, r, &sess, http.StatusForbidden, "This form has expired. Reload the page and try again.")
+				return
+			}
+		}
+		rt.handle(w, r, &sess)
+	})
+}
+
+// sameOrigin rejects POSTs whose Origin (when sent) is another site.
+func sameOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" || o == "null" {
+		return o == ""
+	}
+	u, err := url.Parse(o)
+	return err == nil && u.Host == r.Host
+}
+
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request, _ *auth.Session) {
+	_, _ = w.Write([]byte("ok\n"))
+}
+
+// readyz: the database answers and the schema is at this binary's version.
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	want, err := dbx.LatestVersion()
+	if err == nil {
+		var got int
+		got, err = dbx.CurrentVersion(ctx, s.Pool)
+		if err == nil && got < want {
+			err = errors.New("schema behind binary")
+		}
+	}
+	if err != nil {
+		s.Log.Warn("not ready", "error", err)
+		http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+		return
+	}
+	_, _ = w.Write([]byte("ready\n"))
+}
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	sub, _ := fs.Sub(staticFS, "static")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	http.StripPrefix("/static/", http.FileServer(http.FS(sub))).ServeHTTP(w, r)
+}
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	http.Redirect(w, r, "/catalog", http.StatusSeeOther)
+}
+
+func (s *Server) loginForm(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	if _, ok := s.Auth.FromRequest(r); ok {
+		http.Redirect(w, r, "/catalog", http.StatusSeeOther)
+		return
+	}
+	s.render(w, r, nil, http.StatusOK, "login", map[string]any{"Next": safeNext(r.URL.Query().Get("next"))})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	_ = r.ParseForm()
+	o, ok := s.Auth.Login(strings.TrimSpace(r.PostFormValue("operator")), r.PostFormValue("password"))
+	if !ok {
+		s.Log.Info("login failed")
+		s.render(w, r, nil, http.StatusUnauthorized, "login", map[string]any{"Error": "Unknown operator or wrong password.", "Next": safeNext(r.PostFormValue("next"))})
+		return
+	}
+	s.Auth.IssueCookie(w, o)
+	s.Log.Info("login", "operator", o.ID)
+	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther)
+}
+
+// safeNext only allows same-site relative paths.
+func safeNext(n string) string {
+	if !strings.HasPrefix(n, "/") || strings.HasPrefix(n, "//") || strings.Contains(n, "\\") {
+		return "/catalog"
+	}
+	return n
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
+	s.Auth.ClearCookie(w)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}

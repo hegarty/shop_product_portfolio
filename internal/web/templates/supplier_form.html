@@ -1,0 +1,14 @@
+{{define "title"}}Create a supplier · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<p><a href="/suppliers">← Suppliers</a></p>
+<h1>Create a supplier</h1>
+{{if .Error}}<p class="error" data-testid="form-error">{{.Error}}</p>{{end}}
+<form method="post" action="/suppliers" data-testid="supplier-form" class="narrow">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="idempotency_key" value="{{.IdempotencyKey}}">
+  <label>Name <input name="name" value="{{.Name}}" required maxlength="200" data-testid="supplier-name"></label>
+  <label>Contact email <input name="contact_email" type="email" value="{{.ContactEmail}}" data-testid="supplier-email"></label>
+  <label>Notes <textarea name="notes" data-testid="supplier-notes">{{.Notes}}</textarea></label>
+  <button type="submit" class="primary" data-testid="supplier-submit">Create supplier</button>
+</form>
+{{end}}{{end}}

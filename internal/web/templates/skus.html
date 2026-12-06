@@ -1,0 +1,14 @@
+{{define "title"}}SKU reservations · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<h1>SKU reservations</h1>
+{{if $.Session.Operator.Can "sku:reserve"}}<p><a class="button" href="/skus/new" data-testid="new-sku">Create and reserve a SKU</a></p>{{end}}
+<table data-testid="reservations">
+  <thead><tr><th>SKU</th><th>Status</th><th>Guideline</th><th>Reserved</th><th>Shopify</th></tr></thead>
+  <tbody>{{range .Reservations}}
+    <tr data-testid="reservation-row"><td><a href="/skus/{{.ID}}"><code>{{.SKU}}</code></a></td>
+      <td><span class="badge {{.Status}}">{{.Status}}</span></td><td>v{{.GuidelineVersion}}</td>
+      <td>{{when .ReservedAt}} by {{.ReservedBy}}</td>
+      <td>{{if .MatchedInventoryItemID}}<a href="/inventory-items/{{num .MatchedInventoryItemID}}">{{.MatchedTitle}}</a>{{end}}</td></tr>
+  {{else}}<tr><td colspan="5">No reservations yet.</td></tr>{{end}}</tbody>
+</table>
+{{end}}{{end}}

@@ -1,0 +1,29 @@
+{{define "title"}}Catalog · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<h1>Catalog</h1>
+<p class="muted">Products, variants and SKUs as Shopify holds them. Create and edit products in Shopify; this view is read-only.</p>
+<table data-testid="catalog-table">
+  <thead><tr><th>Product</th><th>Type</th><th>Variants</th><th>SKUs</th><th>Status</th></tr></thead>
+  <tbody>
+  {{range .Products}}
+  <tr data-testid="product-row" data-product="{{num .ID}}">
+    <td><a href="/catalog/products/{{num .ID}}" data-testid="product-link">{{.Title}}</a><div class="muted">{{.Vendor}}</div></td>
+    <td><span class="badge {{.Kind}}" data-testid="kind">{{.Kind}}</span>{{if and .KitByName (ne .Kind "kit")}} <span class="badge warn" title="SKU ends in -KIT but no authoritative BOM lists it">-KIT name, no BOM</span>{{end}}</td>
+    <td>{{.VariantCount}}</td>
+    <td class="skus">{{range .SKUs}}{{if .}}<code>{{.}}</code>{{else}}<span class="badge warn">blank SKU</span>{{end}} {{end}}</td>
+    <td>{{.Status}}{{if .Removed}} <span class="badge warn">removed from Shopify</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="5">No products yet — the catalog sync has not run.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{template "pager" .Pager}}
+{{end}}{{end}}
+{{define "pager"}}
+<nav class="pager" data-testid="pager">
+  {{if gt .Page 1}}<a href="{{.Base}}?page={{add .Page -1}}" data-testid="prev-page">← Previous</a>{{end}}
+  <span data-testid="page-indicator">Page {{.Page}} of {{.Pages}}</span> <span class="muted">({{.Total}} total)</span>
+  {{if lt .Page .Pages}}<a href="{{.Base}}?page={{add .Page 1}}" data-testid="next-page">Next →</a>{{end}}
+</nav>
+{{end}}
