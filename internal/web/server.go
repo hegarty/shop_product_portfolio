@@ -222,10 +222,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *auth.Session) 
 	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther) //nolint:gosec // safeNext allows only same-site paths (TestSafeNext)
 }
 
-// safeNext only allows same-site relative paths.
+// safeNext only allows same-site absolute paths. Browsers strip tabs and
+// newlines from URLs ("/\t/evil" becomes "//evil"), so any control
+// character or whitespace is refused, as is a second character of '/' or
+// '\\', and anything that parses with a scheme or host.
 func safeNext(n string) string {
-	if !strings.HasPrefix(n, "/") || strings.HasPrefix(n, "//") || strings.Contains(n, "\\") {
-		return "/catalog"
+	const fallback = "/catalog"
+	if len(n) == 0 || n[0] != '/' || (len(n) > 1 && (n[1] == '/' || n[1] == '\\')) {
+		return fallback
+	}
+	for _, r := range n {
+		if r < 0x21 || r == 0x7f || r == '\\' {
+			return fallback
+		}
+	}
+	if u, err := url.Parse(n); err != nil || u.Scheme != "" || u.Host != "" {
+		return fallback
 	}
 	return n
 }

@@ -65,6 +65,12 @@ shop_docs). Published 2026-12-06 (public).
 - Not taking effect despite `apply` reporting OK: secret-scanning **validity checks** stay
   disabled (github_policy-as-code known gap #2 — GitHub returns 200 without changing it).
 - PR #9 (Go 1.26.10, explicit CI steps) merged just before enrolment, with all checks green.
+- CodeQL default setup came back `configured` with **no languages** (another silent no-op
+  that `verify` doesn't catch), so nothing was analysed; set to `go` via the API. Its first
+  analysis flagged the sign-in `next` redirect check (go/bad-redirect-check). The stated
+  pattern was already covered, but it led to a real gap: browsers strip tabs/newlines, so
+  `/\t/evil` became `//evil`. `safeNext` now rejects control characters and whitespace,
+  checks the second character, and parses the URL; `TestSafeNext` covers these cases.
 
 ## Rollout status: not deployed
 Prepared as open PRs (nothing merged, applied or deployed):

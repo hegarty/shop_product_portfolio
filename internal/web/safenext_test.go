@@ -11,6 +11,11 @@ func TestSafeNext(t *testing.T) {
 		"//evil.example":       "/catalog",
 		"/\\evil.example":      "/catalog",
 		"javascript:alert(1)":  "/catalog",
+		"/\t/evil.example":     "/catalog",
+		"/\n/evil.example":     "/catalog",
+		"/ /evil.example":      "/catalog",
+		"/a\\b":                "/catalog",
+		"/suppliers/2?page=3":  "/suppliers/2?page=3",
 	} {
 		if got := safeNext(in); got != want {
 			t.Errorf("safeNext(%q) = %q, want %q", in, got, want)
