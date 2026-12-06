@@ -3,12 +3,22 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-06** (initial build).
+**Last updated: 2026-12-06** (governance enrolment; Shopify app installed).
 
 ## Repository decision
 Dedicated repo `hegarty/shop_product_portfolio` (ADR 0001; platform ADR-0017 in
-shop_docs). Published 2026-12-06 (public). **Not yet in `github_policy-as-code`** — the
-owner adds it so branch protection and required checks apply.
+shop_docs). Published 2026-12-06 (public).
+
+## Governance (github_policy-as-code, ADR-0011)
+- Enrolled with the shared `security-policy.yaml` plus the usual local override
+  `enforcement: active` (this account isn't on GitHub Enterprise; never committed).
+  Plan → review → apply → verify; see "Governance log" below for the result.
+- **Controller finding:** it recognises Go CI only by a literal `go test`/`go build` in a
+  workflow, and installs its own `ci.yml` with create-*or-update*. Our CI ran
+  `make verify`, so the first plan proposed overwriting `ci.yml` with a generic one. Fixed
+  here by spelling out the same steps in the `build` job (kept equal to `make verify` by
+  `TestCI_MatchesMakeVerify`). The controller should also recognise make-based CI and
+  never overwrite an existing `ci.yml` — open in github_policy-as-code.
 
 ## Implemented
 - Catalog sync (`cmd/sync`): read-only Shopify adapter (own app, 3 read scopes, write
@@ -60,10 +70,11 @@ Prepared as open PRs (nothing merged, applied or deployed):
   (v1.1, v1.2), invoice-cost integration point, SESSION update.
 
 ## Unresolved dependencies (owner)
-1. Add this repo to `github_policy-as-code`; review/merge the PRs: shop_docs#15,
-   eks-prod#30, eks-lifecycle#12, eks-prod-gitops#2.
-2. Create Dev Dashboard app `DevMoto-ProductPortfolio` (read_products, read_inventory,
-   read_locations only), install it, populate its secret; populate the operators secret.
+1. Review/merge the PRs: shop_docs#15, eks-prod#30, eks-lifecycle#12, eks-prod-gitops#2.
+2. ~~Create and install `DevMoto-ProductPortfolio`~~ — **done 2026-12-06** (owner). Still to
+   do: after eks-prod#30 is applied, store its client ID/secret in
+   `commerce-intel/shopify/devmoto-portfolio`; populate the operators secret. The first
+   sync verifies the granted scopes.
 3. Apply the eks-prod units via eks-lifecycle (never by an agent).
 4. Image push path (ADR-0013 OIDC roles) — platform gap blocking every app.
 5. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).

@@ -21,6 +21,16 @@ unbuilt, and `shop_backup` snapshots are daily history that must not become live
   SKU history, refuses an empty catalog.
 - Exact imported values are stored (`sku` as-is; blank → NULL, flagged, never assigned).
 
+## Implementation status
+- **2026-12-06:** the owner created the Dev Dashboard app `DevMoto-ProductPortfolio` and
+  installed it on the store. Its client ID/secret are not yet stored: the secret shell
+  `commerce-intel/shopify/devmoto-portfolio` is created by eks-prod#30 (not yet applied),
+  then populated out-of-band.
+- Granted scopes are not inspected by hand. Every sync's token exchange checks them
+  (`shopify.CheckScopes`) and fails before reading anything if a required read scope is
+  missing or any `write_*` scope is present, so the first sync run is the scope check.
+  Changing scopes later needs a reinstall (as for `DevMoto-BackUps`, shop_docs ADR-0015).
+
 ## Handover
 When the ingestor maintains `products`/`product_variants`/`inventory_levels` and emits
 `catalog.*`/`inventory.changed`, implement `catalog.Source` over those, switch the sync,

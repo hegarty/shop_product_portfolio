@@ -10,9 +10,13 @@ permissions:
   contents: read
 
 jobs:
-  # Required check. Runs the full deterministic suite through the same one
-  # command used locally (make verify): unit, integration (embedded
-  # Postgres 16), browser acceptance (pinned Chromium) and migration checks.
+  # Required check. Runs exactly what `make verify` runs, as explicit steps:
+  # unit, integration (embedded Postgres 16), browser acceptance (pinned
+  # Chromium) and migration checks. The steps are spelled out (not
+  # `run: make verify`) because github_policy-as-code recognises a Go CI
+  # workflow only by a literal `go test`/`go build`, and would otherwise
+  # replace this file with a generic one. TestCI_MatchesMakeVerify keeps the
+  # two in step.
   build:
     name: build
     runs-on: ubuntu-latest
@@ -36,8 +40,14 @@ jobs:
             ~/.cache/rod
           key: testdeps-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
-      - name: Verify (make verify)
-        run: make verify
+      - name: Format, vet
+        run: make fmt-check vet
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test (full deterministic suite)
+        run: go test ./... -race -count=1 -timeout 20m
 
       - name: Upload browser failure artifacts
         if: failure()

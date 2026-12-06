@@ -7,6 +7,8 @@
 # checks). Exits non-zero on any failure. No Docker, no network services,
 # no live Shopify. First run downloads Postgres and Chromium once into
 # ~/.embedded-postgres-go and ~/.cache/rod.
+# CI runs the same steps explicitly (.github/workflows/ci.yml); keep the
+# go test line identical (TestCI_MatchesMakeVerify).
 verify: fmt-check vet build clean-artifacts
 	go test ./... -race -count=1 -timeout 20m
 

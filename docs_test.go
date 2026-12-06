@@ -40,8 +40,34 @@ func TestAcceptanceMatrix_ReferencesRealTests(t *testing.T) {
 		}
 	}
 	for n := range defined {
-		if n != "TestMain" && n != "TestAcceptanceMatrix_ReferencesRealTests" && !named[n] {
+		if n != "TestMain" && !named[n] {
 			t.Errorf("%s is not mapped in docs/acceptance-matrix.md", n)
+		}
+	}
+}
+
+// TestCI_MatchesMakeVerify: the required CI job runs the same test command
+// as `make verify`, so "the one command" and CI cannot drift apart.
+func TestCI_MatchesMakeVerify(t *testing.T) {
+	mk, err := os.ReadFile("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci, err := os.ReadFile(".github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\tgo test (.+)$`).FindStringSubmatch(string(mk))
+	if m == nil {
+		t.Fatal("no go test line in the verify target")
+	}
+	want := "run: go test " + m[1]
+	if !strings.Contains(string(ci), want) {
+		t.Fatalf("ci.yml must contain %q (from make verify)", want)
+	}
+	for _, step := range []string{"make fmt-check vet", "go build ./..."} {
+		if !strings.Contains(string(ci), step) {
+			t.Errorf("ci.yml is missing %q", step)
 		}
 	}
 }
