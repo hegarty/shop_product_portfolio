@@ -3,12 +3,22 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-06** (initial build).
+**Last updated: 2026-12-06** (governance enrolment; Shopify app installed).
 
 ## Repository decision
 Dedicated repo `hegarty/shop_product_portfolio` (ADR 0001; platform ADR-0017 in
-shop_docs). **Not yet published**: built as a local Git repository; creating the GitHub
-repo, adding it to `github_policy-as-code`, and pushing is the owner's step.
+shop_docs). Published 2026-12-06 (public).
+
+## Governance (github_policy-as-code, ADR-0011)
+- Enrolled with the shared `security-policy.yaml` plus the usual local override
+  `enforcement: active` (this account isn't on GitHub Enterprise; never committed).
+  Plan → review → apply → verify; see "Governance log" below for the result.
+- **Controller finding:** it recognises Go CI only by a literal `go test`/`go build` in a
+  workflow, and installs its own `ci.yml` with create-*or-update*. Our CI ran
+  `make verify`, so the first plan proposed overwriting `ci.yml` with a generic one. Fixed
+  here by spelling out the same steps in the `build` job (kept equal to `make verify` by
+  `TestCI_MatchesMakeVerify`). The controller should also recognise make-based CI and
+  never overwrite an existing `ci.yml` — open in github_policy-as-code.
 
 ## Implemented
 - Catalog sync (`cmd/sync`): read-only Shopify adapter (own app, 3 read scopes, write
@@ -32,7 +42,12 @@ repo, adding it to `github_policy-as-code`, and pushing is the owner's step.
 - **2026-12-06:** `make verify-twice` from clean state — **run 1 PASS, run 2 PASS**
   (13 packages, 44 tests incl. 5 browser tests; ~60 s wall time each after the first
   download).
-- `golangci-lint v2.6.2`: 0 issues. `scripts/container-smoke.sh`: PASS (image 72 MB;
+- First CI run on `main` (2026-12-06): `build` (= `make verify` on ubuntu-latest) and
+  `govulncheck` passed; `docker` failed — Trivy found 26 HIGH stdlib CVEs in Go 1.26.0 —
+  fixed by building with Go 1.26.10 (`toolchain go1.26.10`, image `golang:1.26.10-bookworm`;
+  local Trivy 0.68.1: 0 HIGH/CRITICAL); `lint` (golangci-lint `latest`) flagged an
+  unparsed `page` value in a redirect (fixed) and cookie false positives (annotated).
+- `golangci-lint` latest: 0 issues. `scripts/container-smoke.sh`: PASS (image 72 MB;
   init migration → v2; /healthz, /readyz 200; sign-in; down 1 → /readyz 503; up → 200).
 - **Verified with fixtures only:** Shopify (synthetic fake), kit BOM (synthetic CSV),
   operators, database (embedded / container Postgres).
@@ -42,7 +57,7 @@ repo, adding it to `github_policy-as-code`, and pushing is the owner's step.
   (ACTIVE).
 
 ## Rollout status: not deployed
-Prepared on local, unpushed branches:
+Prepared as open PRs (nothing merged, applied or deployed):
 - `eks-prod` `feat/product-portfolio`: ECR repo, secret shells
   `commerce-intel/shopify/devmoto-portfolio` and `commerce-intel/product-portfolio/devmoto-operators`
   (both plan: 1–2 to add), Pod Identity role (plans after the secrets exist).
@@ -55,9 +70,11 @@ Prepared on local, unpushed branches:
   (v1.1, v1.2), invoice-cost integration point, SESSION update.
 
 ## Unresolved dependencies (owner)
-1. Publish this repo; add it to `github_policy-as-code`; push/PR the four branches above.
-2. Create Dev Dashboard app `DevMoto-ProductPortfolio` (read_products, read_inventory,
-   read_locations only), install it, populate its secret; populate the operators secret.
+1. Review/merge the PRs: shop_docs#15, eks-prod#30, eks-lifecycle#12, eks-prod-gitops#2.
+2. ~~Create and install `DevMoto-ProductPortfolio`~~ — **done 2026-12-06** (owner). Still to
+   do: after eks-prod#30 is applied, store its client ID/secret in
+   `commerce-intel/shopify/devmoto-portfolio`; populate the operators secret. The first
+   sync verifies the granted scopes.
 3. Apply the eks-prod units via eks-lifecycle (never by an agent).
 4. Image push path (ADR-0013 OIDC roles) — platform gap blocking every app.
 5. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).

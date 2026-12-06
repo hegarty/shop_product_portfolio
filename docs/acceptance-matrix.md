@@ -26,12 +26,13 @@ and an update to `AllowedOperatorWrites` in `internal/web/surface_test.go`.
 | B7 | Warnings that don't block (CF vs ICF, length, reviewed ACC) | `TestBuild_Warnings` | unit |
 | C1 | Create a supplier and attach two items in the browser; reload; repeat request creates no duplicates | `TestBrowser_SupplierAttach` | browser |
 | C2 | Many-to-many links, retries and concurrent attaches, unknown items/suppliers rejected, audit once per change | `TestSuppliers_AttachManyToManyNoDuplicates`, `TestSuppliers_CreateValidatesAndIsIdempotent` | integration |
-| D1 | Authorization for both write workflows; CSRF; cross-origin; anonymous | `TestAuthorization_WriteWorkflows`, `TestBrowser_ViewerCannotWrite`, `TestAuth_LoginSessionAndRoles`, `TestAuth_CookieAttributes`, `TestAuth_ConfigValidation` | HTTP, browser, unit |
+| D1 | Authorization for both write workflows; CSRF; cross-origin; anonymous; no open redirect after sign-in | `TestAuthorization_WriteWorkflows`, `TestSafeNext`, `TestBrowser_ViewerCannotWrite`, `TestAuth_LoginSessionAndRoles`, `TestAuth_CookieAttributes`, `TestAuth_ConfigValidation` | HTTP, browser, unit |
 | D2 | Operator mutation surface is exactly the two workflows; reads write nothing; writes stay in their tables; undeclared methods 405 | `TestRoutes_MutationSurface`, `TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables` | unit, HTTP+DB |
 | D3 | Shopify adapter never mutates (refused before the network; only declared queries sent; write scopes refused) | `TestAdapter_NeverMutates`, `TestQueries_AreReadOnly`, `TestScopes_RequireReadsAndRejectWrites`; every harness test fails on a fake-recorded violation | unit, integration |
 | E1 | Inventory history ordering; on-hand vs available; locations distinct; missing ≠ zero; stale distinguishable | `TestInventory_HistoryMetricsLocationsAndMissingVsZero`, `TestBrowser_CatalogBrowseAndDetail` | integration, browser |
 | E2 | Exact margin, missing inputs, currency mismatch; kit cost with incomplete inputs | `TestUnitMargin`, `TestSumKit`, `TestBrowser_CatalogBrowseAndDetail` | unit, browser |
 | F1 | Clean install, upgrade from previous release, full rollback round trip, concurrent migrators, coexistence with other services' bookkeeping | `TestMigrations_CleanInstall`, `TestMigrations_UpgradeFromPreviousRelease`, `TestMigrations_ConcurrentMigrators`, `TestMigrations_CoexistsWithOtherServices` | integration |
+| G1 | CI runs the same suite as `make verify`; the matrix names only real tests | `TestCI_MatchesMakeVerify`, `TestAcceptanceMatrix_ReferencesRealTests` | repo check |
 
 ## Outside the deterministic suite
 

@@ -142,7 +142,7 @@ func (j *hostJar) SetCookies(_ *url.URL, cs []*http.Cookie) {
 			delete(j.c, c.Name)
 			continue
 		}
-		j.c[c.Name] = &http.Cookie{Name: c.Name, Value: c.Value}
+		j.c[c.Name] = &http.Cookie{Name: c.Name, Value: c.Value} //nolint:gosec // client-side test jar, never sent by a server
 	}
 }
 

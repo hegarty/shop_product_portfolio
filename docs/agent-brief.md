@@ -66,7 +66,8 @@ in one PR: update `skuguide` tables/gates/`Version`, `build_test.go` fixtures, a
 patterns; an ambiguity becomes a gated open decision until the owner decides.
 
 ## 7. Validating a release
-1. CI green (required `build` check runs `make verify`), `make verify-twice` locally.
+1. CI green (required `build` check runs the same steps as `make verify`, spelled out so
+   github_policy-as-code recognises it), `make verify-twice` locally.
 2. `scripts/container-smoke.sh` — image builds, init migration, `/healthz`, `/readyz`,
    sign-in, rollback path.
 3. Owner pushes the image (ECR push role is a platform gap) and opens the promotion PR in

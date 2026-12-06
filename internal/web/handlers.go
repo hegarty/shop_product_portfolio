@@ -364,12 +364,16 @@ func (s *Server) supplierAttach(w http.ResponseWriter, r *http.Request, sess *au
 		}
 		ids = append(ids, g)
 	}
-	back := fmt.Sprintf("/suppliers/%d?page=%s", id, r.PostFormValue("page"))
+	page, _ := strconv.Atoi(r.PostFormValue("page"))
+	if page < 1 {
+		page = 1
+	}
+	back := fmt.Sprintf("/suppliers/%d?page=%d", id, page) // built only from integers: same-site
 	attached, already, err := s.Suppliers.Attach(r.Context(), id, ids, sess.Operator.ID)
 	switch {
 	case err == nil:
 		s.Log.Info("supplier items attached", "operator", sess.Operator.ID, "supplier", id, "attached", len(attached), "already", len(already))
-		http.Redirect(w, r, fmt.Sprintf("%s&attached=%d&already=%d", back, len(attached), len(already)), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("%s&attached=%d&already=%d", back, len(attached), len(already)), http.StatusSeeOther) //nolint:gosec // back is "/suppliers/<int>?page=<int>"
 	case errors.Is(err, suppliers.ErrNotFound):
 		s.fail(w, r, sess, http.StatusNotFound, "No such supplier.")
 	case errors.Is(err, suppliers.ErrInvalid), errors.Is(err, suppliers.ErrUnknownItems):
