@@ -56,6 +56,16 @@ shop_docs). Published 2026-12-06 (public).
   nothing committed), `terragrunt plan` of the new ECR/secret units, cluster status
   (ACTIVE).
 
+## Governance log
+- **2026-12-06** plan (fingerprint 911d553c485f) → apply → verify: **compliant, no findings**.
+  Checked independently against the GitHub API: ruleset `main-trunk-protection` active on
+  `main` (PR, signed commits, no force-push/deletion, linear history, required checks
+  `trufflehog` + `build`, admin-role bypass); secret scanning + push protection on;
+  Dependabot alerts + security updates on; CodeQL default setup configured.
+- Not taking effect despite `apply` reporting OK: secret-scanning **validity checks** stay
+  disabled (github_policy-as-code known gap #2 — GitHub returns 200 without changing it).
+- PR #9 (Go 1.26.10, explicit CI steps) merged just before enrolment, with all checks green.
+
 ## Rollout status: not deployed
 Prepared as open PRs (nothing merged, applied or deployed):
 - `eks-prod` `feat/product-portfolio`: ECR repo, secret shells
