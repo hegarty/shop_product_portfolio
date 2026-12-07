@@ -23,9 +23,9 @@ unbuilt, and `shop_backup` snapshots are daily history that must not become live
 
 ## Implementation status
 - **2026-12-06:** the owner created the Dev Dashboard app `DevMoto-ProductPortfolio` and
-  installed it on the store. Its client ID/secret are not yet stored: the secret shell
-  `commerce-intel/shopify/devmoto-portfolio` is created by eks-prod#30 (not yet applied),
-  then populated out-of-band.
+  installed it on the store. The owner created `commerce-intel/shopify/devmoto-portfolio`
+  by hand with `{"client_id", "client_secret"}`; it was then imported into the eks-prod
+  unit's Terraform state (eks-prod#31), so Terraform manages the secret but never its value.
 - Granted scopes are not inspected by hand. Every sync's token exchange checks them
   (`shopify.CheckScopes`) and fails before reading anything if a required read scope is
   missing or any `write_*` scope is present, so the first sync run is the scope check.
