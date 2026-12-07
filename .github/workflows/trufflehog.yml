@@ -15,12 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
 
       - name: TruffleHog OSS
-        uses: trufflesecurity/trufflehog@23255461ddf3958c4d949d89925b03eaf263d838
+        uses: trufflesecurity/trufflehog@bc2dac4e12867c05bcd727811a16e178516423f5
         with:
           extra_args: --results=verified,unknown
         env:
