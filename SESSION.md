@@ -3,7 +3,7 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-06** (single-operator mode replaces password sign-in; governance; Shopify app installed).
+**Last updated: 2026-12-06** (end of day: infra PRs merged, secrets imported, GitHub OIDC provider ready to apply).
 
 ## Repository decision
 Dedicated repo `hegarty/shop_product_portfolio` (ADR 0001; platform ADR-0017 in
@@ -79,30 +79,39 @@ switch modes or move to SSO** — ADR 0003 amendment.
   `/\t/evil` became `//evil`. `safeNext` now rejects control characters and whitespace,
   checks the second character, and parses the URL; `TestSafeNext` covers these cases.
 
-## Rollout status: not deployed
-Prepared as open PRs (nothing merged, applied or deployed):
-- `eks-prod` `feat/product-portfolio`: ECR repo, secret shells
-  `commerce-intel/shopify/devmoto-portfolio` and `commerce-intel/product-portfolio/devmoto-operators`
-  (both plan: 1–2 to add), Pod Identity role (plans after the secrets exist).
-- `eks-lifecycle` `feat/retain-product-portfolio`: ECR + both secrets retained across `down`
-  (`graph` checked).
-- `eks-prod-gitops` `feat/shop-product-portfolio`: `apps/commerce-intel/` manifests
-  (kubeconform-valid for k8s 1.37), not wired into `clusters/eks-prod`; `validate.sh` now
-  also checks `apps/*`.
-- `shop_docs` `docs/product-portfolio`: ADR-0017/0018, agent topology, versioned guideline
-  (v1.1, v1.2), invoice-cost integration point, SESSION update.
+## Rollout status: not deployed (as of 2026-12-06, end of day)
+Merged to `main` (nothing applied to the cluster's apps yet):
+- `eks-prod` #30, #31, #32: ECR repo `commerce-intel/shop-product-portfolio`, both secret
+  units, Pod Identity role `eks-prod-shop-product-portfolio`, and the account GitHub OIDC
+  provider `us-east-1/account/github_oidc` (modules `github_oidc/provider|role` v1.0.0,
+  hegarty/terraform#26).
+- `eks-lifecycle` #12, #14: ECR repo, both secrets and the OIDC provider retained across `down`.
+- `eks-prod-gitops` #2, #3: `apps/commerce-intel/` manifests, `AUTH_MODE=single-operator`,
+  `OPERATOR_ID=owner`; still **not** wired into `clusters/eks-prod`.
+- `shop_docs` #15, #16, #17: ADR-0017/0018, topology, guideline, ADR-0013 amendment.
+
+Live AWS state, checked read-only 2026-12-06:
+- RDS `commerce-intel`: available, PostgreSQL 16.13, `db.t4g.micro`, encrypted, private,
+  deletion protection; DB `commerce_intel`; never connected to by any app yet.
+- Both secrets were **created by hand** (with values) on 2026-12-06 and **imported into
+  Terraform state** the same day (eks-prod#31 documents the import). `plan` on each:
+  in-place description update only; secret values untouched.
+- Not yet created (next `eks-lifecycle up`): ECR repo, Pod Identity role, GitHub OIDC
+  provider. No OIDC provider existed in the account; all app ECR repos are empty.
 
 ## Unresolved dependencies (owner)
-1. Review/merge the PRs: shop_docs#15, eks-prod#30, eks-lifecycle#12, eks-prod-gitops#2.
-2. ~~Create and install `DevMoto-ProductPortfolio`~~ — **done 2026-12-06** (owner). Still to
-   do: after eks-prod#30 is applied, store its client ID/secret in
-   `commerce-intel/shopify/devmoto-portfolio`. The first sync verifies the granted scopes.
-   The operators secret is **not needed** in single-operator mode (leave it empty).
-3. Apply the eks-prod units via eks-lifecycle (never by an agent).
-4. Image push path (ADR-0013 OIDC roles) — platform gap blocking every app.
-5. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).
-6. Authoritative kit BOM feed from Handled — none; composition shows unavailable.
-7. Platform: shared `public.schema_migrations` collision (ingestor/analytics), dedicated
+1. Run `eks-lifecycle up` (or `--only` the five units: `account/github_oidc`,
+   `ecr/shop-product-portfolio`, both `secrets/*portfolio*`, `pod_identity/product_portfolio`).
+2. ~~Create and install `DevMoto-ProductPortfolio`~~ and ~~store its credentials~~ — done
+   2026-12-06. The first sync verifies the granted scopes. The operators secret holds a
+   value but is unused in single-operator mode.
+3. Push path, remaining: a `github_oidc/role` unit for this repo
+   (`workloads/commerce-intel/github_push/shop_product_portfolio`, subject
+   `repo:hegarty/shop_product_portfolio:ref:refs/heads/main`, push to its ECR repo only) and
+   a CI push job (build, Trivy, `v`-tagged push). Then the first promotion PR.
+4. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).
+5. Authoritative kit BOM feed from Handled — none; composition shows unavailable.
+6. Platform: shared `public.schema_migrations` collision (ingestor/analytics), dedicated
    DB roles per service, network policies for `commerce-intel`.
 
 ## Findings worth remembering
