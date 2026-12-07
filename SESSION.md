@@ -105,10 +105,13 @@ Live AWS state, checked read-only 2026-12-06:
 2. ~~Create and install `DevMoto-ProductPortfolio`~~ and ~~store its credentials~~ — done
    2026-12-06. The first sync verifies the granted scopes. The operators secret holds a
    value but is unused in single-operator mode.
-3. Push path, remaining: a `github_oidc/role` unit for this repo
-   (`workloads/commerce-intel/github_push/shop_product_portfolio`, subject
-   `repo:hegarty/shop_product_portfolio:ref:refs/heads/main`, push to its ECR repo only) and
-   a CI push job (build, Trivy, `v`-tagged push). Then the first promotion PR.
+3. Push path (2026-12-07): the `release` job is in `ci.yml` (runs on `main` after
+   `build` + `docker`; GitHub OIDC → role `github-shop-product-portfolio-ecr-push`; tag
+   `v<commit-date>-<sha12>`; rescans the exact image; job summary prints the promotion
+   snippet). The role unit is in eks-prod. Order to go live: owner applies
+   `account/github_oidc` by hand (the pipeline is denied identity-plane changes) → pipeline
+   `up` (creates ECR repo, push role, Pod Identity) → merge the release-job PR → first
+   image → promotion PR in eks-prod-gitops.
 4. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).
 5. Authoritative kit BOM feed from Handled — none; composition shows unavailable.
 6. Platform: shared `public.schema_migrations` collision (ingestor/analytics), dedicated
