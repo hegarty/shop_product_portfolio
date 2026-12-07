@@ -60,11 +60,17 @@ func run() error {
 	}
 	defer pool.Close()
 
-	var ac auth.Config
-	if err := sec.JSON(ctx, cfg.OperatorsSecretID, "OPERATORS_JSON", &ac); err != nil {
-		return err
+	var authn *auth.Authenticator
+	if cfg.AuthMode == "single-operator" {
+		authn, err = auth.NewSingleOperator(cfg.OperatorID, cfg.OperatorName)
+		log.Info("auth: single-operator mode (no sign-in)", "operator", cfg.OperatorID)
+	} else {
+		var ac auth.Config
+		if err := sec.JSON(ctx, cfg.OperatorsSecretID, "OPERATORS_JSON", &ac); err != nil {
+			return err
+		}
+		authn, err = auth.New(ac, time.Now)
 	}
-	authn, err := auth.New(ac, time.Now)
 	if err != nil {
 		return err
 	}
@@ -77,7 +83,8 @@ func run() error {
 		Reservations: &reservations.Store{Pool: pool, Tenant: cfg.Tenant, Now: time.Now},
 		Suppliers:    &suppliers.Store{Pool: pool, Tenant: cfg.Tenant, Now: time.Now},
 		// A sync every SYNC_INTERVAL_MINUTES; flag data stale after missing three.
-		StaleAfter: time.Duration(cfg.SyncIntervalMinutes*3) * time.Minute,
+		StaleAfter:   time.Duration(cfg.SyncIntervalMinutes*3) * time.Minute,
+		AllowedHosts: cfg.AllowedHosts,
 	}
 	h, err := srv.Handler()
 	if err != nil {

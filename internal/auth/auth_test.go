@@ -101,3 +101,32 @@ func TestAuth_ConfigValidation(t *testing.T) {
 		t.Error("short password hashed")
 	}
 }
+
+func TestAuth_SingleOperatorMode(t *testing.T) {
+	for _, bad := range []string{"", "has space", "a:b"} {
+		if _, err := NewSingleOperator(bad, ""); err == nil {
+			t.Errorf("operator id %q accepted", bad)
+		}
+	}
+	a, err := NewSingleOperator("owner", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := a.FromRequest(httptest.NewRequest("GET", "/", nil))
+	if !ok || !a.SingleOperator() || s.Operator.ID != "owner" || s.Operator.Name != "owner" {
+		t.Fatalf("session %+v ok=%v", s, ok)
+	}
+	if !s.Operator.Can(SKUReserve) || !s.Operator.Can(SupplierWrite) {
+		t.Fatal("the sole operator must be able to run both workflows")
+	}
+	if s.CSRF == "" || !s.ValidCSRF(s.CSRF) || s.ValidCSRF("guess") {
+		t.Fatal("CSRF must still be required")
+	}
+	if _, ok := a.Login("owner", "anything"); ok {
+		t.Fatal("no password sign-in in single-operator mode")
+	}
+	b, _ := NewSingleOperator("owner", "")
+	if s2, _ := b.FromRequest(httptest.NewRequest("GET", "/", nil)); s2.CSRF == s.CSRF {
+		t.Fatal("CSRF token must be random per process")
+	}
+}

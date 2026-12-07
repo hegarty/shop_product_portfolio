@@ -19,7 +19,7 @@
   <form method="post" action="/logout" class="who">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <span data-testid="operator">{{.Session.Operator.Name}} ({{.Session.Operator.ID}})</span>
-    <button type="submit" class="link">Sign out</button>
+    {{if .SignIn}}<button type="submit" class="link">Sign out</button>{{end}}
   </form>
   {{end}}
 </header>
