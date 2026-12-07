@@ -31,13 +31,13 @@ create products in Shopify. **This service never writes to Shopify.**
 | Catalog, prices, costs, stock levels | Shopify GraphQL Admin API `2026-10`, own read-only app `DevMoto-ProductPortfolio`, secret `commerce-intel/shopify/devmoto-portfolio` | `internal/shopify`, `cmd/sync` |
 | Kit composition | Authoritative BOM feed (Handled) — **none configured**; `composition.None` in production | `internal/composition` |
 | SKU rules | shop_docs `docs/sku-guideline/` (current v1.2) | `internal/skuguide` |
-| Operators and session key | secret `commerce-intel/product-portfolio/devmoto-operators` | `internal/auth` |
+| Operator identity | `AUTH_MODE=single-operator` + `OPERATOR_ID` (deployed); dormant `operators` mode uses secret `commerce-intel/product-portfolio/devmoto-operators` | `internal/auth`, ADR 0003 |
 | Database | RDS secret `commerce-intel/db-credentials`, schema `product_portfolio` | `internal/dbx`, `internal/runtime` |
 
 ## 4. What can mutate data
 | Writer | May write | Guard |
 |---|---|---|
-| Operator workflow 1 — `POST /skus` (role `sku_reserver`/`admin`) | `sku_reservations`, `audit_events` | route table + `TestRoutes_*` |
+| Operator workflow 1 — `POST /skus` (role `sku_reserver`/`admin`; in single-operator mode the one operator holds every role) | `sku_reservations`, `audit_events` | route table + `TestRoutes_*` |
 | Operator workflow 2 — `POST /suppliers`, `POST /suppliers/{id}/items` (role `supplier_editor`/`admin`) | `suppliers`, `supplier_inventory_items`, `audit_events` | same |
 | Catalog sync (`cmd/sync`, CronJob) | catalog projection, observations, kit components, sync runs; reservation status (reconciliation) + audit | internal only, not reachable from HTTP |
 | Migrations (`cmd/migrate`, init container) | schema | advisory lock |

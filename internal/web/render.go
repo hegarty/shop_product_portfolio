@@ -112,10 +112,11 @@ type layoutData struct {
 	Guideline string
 	Page      any
 	CSRF      string
+	SignIn    bool // operators mode: show sign-out
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, sess *auth.Session, status int, page string, data any) {
-	ld := layoutData{Session: sess, Page: data, Guideline: skuguide.Version}
+	ld := layoutData{Session: sess, Page: data, Guideline: skuguide.Version, SignIn: !s.Auth.SingleOperator()}
 	if sess != nil {
 		ld.CSRF = sess.CSRF
 		if st, err := s.Catalog.Sync(r.Context()); err == nil {

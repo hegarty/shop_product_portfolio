@@ -3,11 +3,18 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-06** (governance enrolment; Shopify app installed).
+**Last updated: 2026-12-06** (single-operator mode replaces password sign-in; governance; Shopify app installed).
 
 ## Repository decision
 Dedicated repo `hegarty/shop_product_portfolio` (ADR 0001; platform ADR-0017 in
 shop_docs). Published 2026-12-06 (public).
+
+## Auth decision (2026-12-06)
+The owner is the only person with cluster access, so password sign-in is deferred:
+`AUTH_MODE=single-operator` is deployed (no sign-in, writes audited as `OPERATOR_ID`;
+CSRF, same-origin and a localhost-only Host check stay). Password mode remains in the
+code, tested, behind `AUTH_MODE=operators`. **Before anyone else gets cluster access,
+switch modes or move to SSO** — ADR 0003 amendment.
 
 ## Governance (github_policy-as-code, ADR-0011)
 - Enrolled with the shared `security-policy.yaml` plus the usual local override
@@ -25,7 +32,7 @@ shop_docs). Published 2026-12-06 (public).
   scopes refused), projection keyed on GIDs, SKU history, change-point inventory
   observations (on_hand / available), kit composition from an authoritative BOM source
   only (production: none → "unavailable"), reservation reconciliation. One transaction.
-- UI (`cmd/portfolio`): sign-in (operators secret), catalog list with pagination and
+- UI (`cmd/portfolio`): single-operator mode (password sign-in dormant, ADR 0003), catalog list with pagination and
   kind badges (standalone / multi-variant / kit / "-KIT name, no BOM" / blank SKU), product
   detail (variants, SKU namespace, price, cost + provenance, margin, suppliers, SKU
   history, kit components + kit cost), inventory item page (current states, history).
@@ -89,8 +96,8 @@ Prepared as open PRs (nothing merged, applied or deployed):
 1. Review/merge the PRs: shop_docs#15, eks-prod#30, eks-lifecycle#12, eks-prod-gitops#2.
 2. ~~Create and install `DevMoto-ProductPortfolio`~~ — **done 2026-12-06** (owner). Still to
    do: after eks-prod#30 is applied, store its client ID/secret in
-   `commerce-intel/shopify/devmoto-portfolio`; populate the operators secret. The first
-   sync verifies the granted scopes.
+   `commerce-intel/shopify/devmoto-portfolio`. The first sync verifies the granted scopes.
+   The operators secret is **not needed** in single-operator mode (leave it empty).
 3. Apply the eks-prod units via eks-lifecycle (never by an agent).
 4. Image push path (ADR-0013 OIDC roles) — platform gap blocking every app.
 5. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).

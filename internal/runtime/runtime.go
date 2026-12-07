@@ -26,11 +26,17 @@ import (
 
 // Config is the service configuration (no secret values).
 type Config struct {
-	Tenant              string
-	ShopDomain          string
-	DatabaseSecretID    string
-	ShopifySecretID     string
-	OperatorsSecretID   string
+	Tenant            string
+	ShopDomain        string
+	DatabaseSecretID  string
+	ShopifySecretID   string
+	OperatorsSecretID string
+	// AuthMode: "single-operator" (no sign-in; OperatorID acts) or
+	// "operators" (sign-in against OperatorsSecretID). ADR 0003.
+	AuthMode            string
+	OperatorID          string
+	OperatorName        string
+	AllowedHosts        []string
 	KitBOMCSV           string
 	ListenAddr          string
 	SSLMode             string
@@ -48,6 +54,8 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		DatabaseSecretID:    l.StringDefault("DATABASE_SECRET_ID", ""),
 		ShopifySecretID:     l.StringDefault("SHOPIFY_CREDENTIALS_SECRET_ID", ""),
 		OperatorsSecretID:   l.StringDefault("OPERATORS_SECRET_ID", ""),
+		OperatorID:          l.StringDefault("OPERATOR_ID", ""),
+		OperatorName:        l.StringDefault("OPERATOR_NAME", ""),
 		KitBOMCSV:           l.StringDefault("KIT_BOM_CSV", ""),
 		ListenAddr:          l.StringDefault("LISTEN_ADDR", ":8080"),
 		SSLMode:             l.StringDefault("DATABASE_SSLMODE", "require"),
@@ -56,6 +64,15 @@ func Load(needShopify, needOperators bool) (Config, error) {
 	}
 	if needShopify {
 		c.ShopDomain = l.String("SHOPIFY_SHOP_DOMAIN")
+	}
+	if needOperators {
+		// No default: the auth mode is always an explicit choice.
+		c.AuthMode = l.String("AUTH_MODE")
+		for _, h := range strings.Split(os.Getenv("ALLOWED_HOSTS"), ",") {
+			if h = strings.TrimSpace(h); h != "" {
+				c.AllowedHosts = append(c.AllowedHosts, h)
+			}
+		}
 	}
 	if c.DatabaseSecretID == "" {
 		c.localDB = dbx.Config{
@@ -70,8 +87,19 @@ func Load(needShopify, needOperators bool) (Config, error) {
 	if needShopify && c.ShopifySecretID == "" && os.Getenv("SHOPIFY_CREDENTIALS_JSON") == "" {
 		errs = append(errs, "SHOPIFY_CREDENTIALS_SECRET_ID is required")
 	}
-	if needOperators && c.OperatorsSecretID == "" && os.Getenv("OPERATORS_JSON") == "" {
-		errs = append(errs, "OPERATORS_SECRET_ID is required")
+	if needOperators {
+		switch c.AuthMode {
+		case "single-operator":
+			if c.OperatorID == "" {
+				errs = append(errs, "OPERATOR_ID is required when AUTH_MODE=single-operator")
+			}
+		case "operators":
+			if c.OperatorsSecretID == "" && os.Getenv("OPERATORS_JSON") == "" {
+				errs = append(errs, "OPERATORS_SECRET_ID is required when AUTH_MODE=operators")
+			}
+		default:
+			errs = append(errs, fmt.Sprintf("AUTH_MODE must be single-operator or operators, not %q", c.AuthMode))
+		}
 	}
 	if len(errs) > 0 {
 		return c, errors.New(strings.Join(errs, "; "))

@@ -54,13 +54,31 @@ type App struct {
 	env    *Env
 }
 
-// StartApp serves the real handler over HTTP on localhost.
+// SoleOperator is the operator ID in single-operator mode tests.
+const SoleOperator = "owner"
+
+// StartApp serves the real handler over HTTP on localhost in operators
+// (sign-in) mode.
 func (e *Env) StartApp() *App {
-	t := e.T
-	a, err := auth.New(AuthConfig(t), e.Clock.Now)
+	a, err := auth.New(AuthConfig(e.T), e.Clock.Now)
 	if err != nil {
-		t.Fatal(err)
+		e.T.Fatal(err)
 	}
+	return e.start(a)
+}
+
+// StartSingleOperatorApp serves the handler in single-operator mode (the
+// deployed default): no sign-in; every request acts as SoleOperator.
+func (e *Env) StartSingleOperatorApp() *App {
+	a, err := auth.NewSingleOperator(SoleOperator, "Owner")
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	return e.start(a)
+}
+
+func (e *Env) start(a *auth.Authenticator) *App {
+	t := e.T
 	srv := &web.Server{
 		Auth: a, Catalog: e.Reader(), Pool: e.Pool, Now: e.Clock.Now,
 		Reservations: &reservations.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
@@ -99,6 +117,22 @@ func (a *App) Login(t testing.TB, operator string) *Client {
 		t.Fatalf("login %s: HTTP %d", operator, res.StatusCode)
 	}
 	res, err = c.Get(a.URL + "/catalog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if m := csrfRe.FindSubmatch(b); m != nil {
+		c.CSRF = string(m[1])
+	}
+	return c
+}
+
+// Open returns a client with no sign-in (single-operator mode), carrying
+// the page's CSRF token.
+func (a *App) Open(t testing.TB) *Client {
+	c := &Client{Client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, Base: a.URL}
+	res, err := c.Get(a.URL + "/catalog")
 	if err != nil {
 		t.Fatal(err)
 	}
