@@ -30,8 +30,7 @@ scripts/container-smoke.sh   # image + probes + migration/rollback path (needs D
 Run locally against your own throwaway Postgres:
 ```bash
 export TENANT_ID=local DATABASE_HOST=localhost DATABASE_NAME=pp DATABASE_USER=postgres \
-       DATABASE_PASSWORD=... DATABASE_SSLMODE=disable SESSION_COOKIE_INSECURE=1 \
-       OPERATORS_JSON='{"session_key":"<base64 32 bytes>","operators":[{"id":"me","name":"Me","password_hash":"<go run ./cmd/hashpw>","roles":["admin"]}]}'
+       DATABASE_PASSWORD=... DATABASE_SSLMODE=disable AUTH_MODE=single-operator OPERATOR_ID=me
 go run ./cmd/migrate && go run ./cmd/portfolio
 ```
 
@@ -40,7 +39,10 @@ go run ./cmd/migrate && go run ./cmd/portfolio
 |---|---|
 | `TENANT_ID` | Tenant (e.g. `devmoto`) |
 | `DATABASE_SECRET_ID` | RDS secret (`commerce-intel/db-credentials`); local: `DATABASE_HOST/PORT/NAME/USER/PASSWORD` |
-| `OPERATORS_SECRET_ID` | Operators + session key secret (web) |
+| `AUTH_MODE` | `single-operator` (deployed: no sign-in, `OPERATOR_ID` acts) or `operators` (password sign-in via `OPERATORS_SECRET_ID`) — ADR 0003 |
+| `OPERATOR_ID`, `OPERATOR_NAME` | The operator in single-operator mode (recorded on every write) |
+| `OPERATORS_SECRET_ID` | Operators + session key secret (operators mode only) |
+| `ALLOWED_HOSTS` | Extra Host names operator pages answer to (default: localhost only) |
 | `SHOPIFY_SHOP_DOMAIN`, `SHOPIFY_CREDENTIALS_SECRET_ID` | Shop and read-only app credentials (sync) |
 | `KIT_BOM_CSV` | Authoritative kit BOM export; unset in production (composition unavailable) |
 | `SYNC_INTERVAL_MINUTES` | Used to flag stale data (3 missed syncs) |

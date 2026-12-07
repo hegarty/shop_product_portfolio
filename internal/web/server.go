@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -45,6 +46,9 @@ type Server struct {
 	// older than this.
 	StaleAfter time.Duration
 	PageSize   int
+	// AllowedHosts are extra Host names (besides localhost) operator pages
+	// answer to — e.g. a future ingress hostname.
+	AllowedHosts []string
 
 	pages map[string]*template.Template
 }
@@ -71,13 +75,20 @@ type Route struct {
 
 // Routes is the complete HTTP surface.
 func (s *Server) Routes() []Route {
-	return []Route{
+	routes := []Route{
 		{Method: "GET", Pattern: "/healthz", Public: true, handle: s.healthz},
 		{Method: "GET", Pattern: "/readyz", Public: true, handle: s.readyz},
 		{Method: "GET", Pattern: "/static/", Public: true, handle: s.static},
-		{Method: "GET", Pattern: "/login", Public: true, handle: s.loginForm},
-		{Method: "POST", Pattern: "/login", Public: true, Write: WriteSession, handle: s.login},
-		{Method: "POST", Pattern: "/logout", Perm: auth.CatalogRead, Write: WriteSession, handle: s.logout},
+	}
+	// Sign-in routes exist only in operators mode (ADR 0003).
+	if s.Auth == nil || !s.Auth.SingleOperator() {
+		routes = append(routes,
+			Route{Method: "GET", Pattern: "/login", Public: true, handle: s.loginForm},
+			Route{Method: "POST", Pattern: "/login", Public: true, Write: WriteSession, handle: s.login},
+			Route{Method: "POST", Pattern: "/logout", Perm: auth.CatalogRead, Write: WriteSession, handle: s.logout},
+		)
+	}
+	return append(routes, []Route{
 		{Method: "GET", Pattern: "/{$}", Perm: auth.CatalogRead, handle: s.home},
 		{Method: "GET", Pattern: "/catalog", Perm: auth.CatalogRead, handle: s.catalogList},
 		{Method: "GET", Pattern: "/catalog/products/{id}", Perm: auth.CatalogRead, handle: s.productDetail},
@@ -92,7 +103,7 @@ func (s *Server) Routes() []Route {
 		{Method: "POST", Pattern: "/suppliers", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierCreate},
 		{Method: "GET", Pattern: "/suppliers/{id}", Perm: auth.CatalogRead, handle: s.supplierDetail},
 		{Method: "POST", Pattern: "/suppliers/{id}/items", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierAttach},
-	}
+	}...)
 }
 
 // Handler builds the HTTP handler.
@@ -134,6 +145,13 @@ func (s *Server) wrap(rt Route) http.Handler {
 			rt.handle(w, r, nil)
 			return
 		}
+		// Operator pages answer only to hosts the operator uses, which stops
+		// DNS rebinding (a web page re-pointing its own hostname at the
+		// port-forward). Probes are public routes and use the pod IP.
+		if !s.allowedHost(r.Host) {
+			http.Error(w, "unknown host", http.StatusMisdirectedRequest)
+			return
+		}
 		sess, ok := s.Auth.FromRequest(r)
 		if !ok {
 			if r.Method == http.MethodGet {
@@ -155,6 +173,24 @@ func (s *Server) wrap(rt Route) http.Handler {
 		}
 		rt.handle(w, r, &sess)
 	})
+}
+
+// allowedHost accepts localhost names (any port) and AllowedHosts.
+func (s *Server) allowedHost(hostport string) bool {
+	h := hostport
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		h = host
+	}
+	h = strings.Trim(strings.ToLower(h), "[]")
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return true
+	}
+	for _, a := range s.AllowedHosts {
+		if strings.EqualFold(a, h) {
+			return true
+		}
+	}
+	return false
 }
 
 // sameOrigin rejects POSTs whose Origin (when sent) is another site.
@@ -222,10 +258,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ *auth.Session) 
 	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther) //nolint:gosec // safeNext allows only same-site paths (TestSafeNext)
 }
 
-// safeNext only allows same-site relative paths.
+// safeNext only allows same-site absolute paths. Browsers strip tabs and
+// newlines from URLs ("/\t/evil" becomes "//evil"), so any control
+// character or whitespace is refused, as is a second character of '/' or
+// '\\', and anything that parses with a scheme or host.
 func safeNext(n string) string {
-	if !strings.HasPrefix(n, "/") || strings.HasPrefix(n, "//") || strings.Contains(n, "\\") {
-		return "/catalog"
+	const fallback = "/catalog"
+	if len(n) == 0 || n[0] != '/' || (len(n) > 1 && (n[1] == '/' || n[1] == '\\')) {
+		return fallback
+	}
+	for _, r := range n {
+		if r < 0x21 || r == 0x7f || r == '\\' {
+			return fallback
+		}
+	}
+	if u, err := url.Parse(n); err != nil || u.Scheme != "" || u.Host != "" {
+		return fallback
 	}
 	return n
 }

@@ -76,6 +76,10 @@ type Authenticator struct {
 	key       []byte
 	operators map[string]Operator
 	now       func() time.Time
+	// single is set in single-operator mode: no sign-in; every request acts
+	// as this operator. csrf is then a per-process form token.
+	single *Operator
+	csrf   string
 	// SecureCookie sets the cookie's Secure attribute (on by default;
 	// browsers treat http://localhost — the port-forward — as secure).
 	SecureCookie bool
@@ -117,6 +121,33 @@ func New(cfg Config, now func() time.Time) (*Authenticator, error) {
 	return &Authenticator{key: key, operators: ops, now: now, SecureCookie: true, TTL: 12 * time.Hour}, nil
 }
 
+// NewSingleOperator returns an authenticator for single-operator mode
+// (ADR 0003): no sign-in, no operators secret. It is for a deployment whose
+// only route in is `kubectl port-forward` and whose only cluster user is the
+// operator, so reaching the app already proves identity. Every request acts
+// as this operator with all roles; writes are still audited under id, and
+// forms still carry a CSRF token (a web page can reach a localhost port).
+func NewSingleOperator(id, name string) (*Authenticator, error) {
+	if id == "" || strings.ContainsAny(id, " :") {
+		return nil, fmt.Errorf("auth: invalid operator id %q", id)
+	}
+	if name == "" {
+		name = id
+	}
+	tok := make([]byte, 24)
+	if _, err := rand.Read(tok); err != nil {
+		return nil, err
+	}
+	return &Authenticator{
+		single: &Operator{ID: id, Name: name, Roles: []string{"admin"}},
+		csrf:   base64.RawURLEncoding.EncodeToString(tok),
+		now:    time.Now, SecureCookie: true, TTL: 12 * time.Hour,
+	}, nil
+}
+
+// SingleOperator reports whether sign-in is disabled.
+func (a *Authenticator) SingleOperator() bool { return a.single != nil }
+
 // HashPassword produces a bcrypt hash for the operators secret.
 func HashPassword(pw string) (string, error) {
 	if len(pw) < 12 {
@@ -128,6 +159,9 @@ func HashPassword(pw string) (string, error) {
 
 // Login verifies credentials.
 func (a *Authenticator) Login(id, password string) (Operator, bool) {
+	if a.single != nil {
+		return Operator{}, false
+	}
 	o, ok := a.operators[id]
 	hash := []byte(o.PasswordHash)
 	if !ok {
@@ -183,6 +217,9 @@ type Session struct {
 // FromRequest validates the session cookie. The operator must still exist
 // in the current configuration (removing an operator revokes access).
 func (a *Authenticator) FromRequest(r *http.Request) (Session, bool) {
+	if a.single != nil {
+		return Session{Operator: *a.single, CSRF: a.csrf}, true
+	}
 	c, err := r.Cookie(CookieName)
 	if err != nil {
 		return Session{}, false

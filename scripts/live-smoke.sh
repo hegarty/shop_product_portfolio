@@ -17,7 +17,13 @@ for p in /healthz /readyz; do
   [[ "$code" == 200 ]] && echo "ok   $p" || { echo "FAIL $p -> $code"; fail=1; }
 done
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/catalog")
-[[ "$code" == 303 ]] && echo "ok   /catalog requires sign-in" || { echo "FAIL /catalog -> $code (expected redirect to sign-in)"; fail=1; }
+case "$code" in
+  200) echo "ok   /catalog (single-operator mode)";;
+  303) echo "ok   /catalog redirects to sign-in (operators mode)";;
+  *)   echo "FAIL /catalog -> $code"; fail=1;;
+esac
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: rebind.example' "http://localhost:$PORT/catalog")
+[[ "$code" == 421 ]] && echo "ok   foreign Host refused" || { echo "FAIL foreign Host -> $code (want 421)"; fail=1; }
 job=$(kubectl -n "$NS" get jobs -l app.kubernetes.io/component=sync --sort-by=.metadata.creationTimestamp -o name | tail -1)
 if [[ -n "$job" ]]; then
   kubectl -n "$NS" logs "$job" --tail=5 | grep -q '"sync succeeded"' && echo "ok   last sync ($job) succeeded" || { echo "FAIL last sync ($job) did not succeed"; fail=1; }

@@ -491,3 +491,34 @@ func TestBrowser_ViewerCannotWrite(t *testing.T) {
 		t.Fatal("viewer sees the create-supplier entry point")
 	}
 }
+
+// TestBrowser_SingleOperatorMode: the deployed default — open the app with
+// no sign-in, see who writes are attributed to, and create a supplier.
+func TestBrowser_SingleOperatorMode(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartSingleOperatorApp()
+	inc := browser.MustIncognito()
+	defer func() { _ = inc.Close() }()
+	u := &ui{t: t, app: app}
+	u.base = inc.MustPage("").WithPanic(func(v interface{}) { u.capture(); t.Fatalf("browser: %v", v) })
+	u.goTo("/catalog")
+	if got := u.text(`[data-testid=operator]`); !strings.Contains(got, harness.SoleOperator) {
+		t.Fatalf("operator shown as %q", got)
+	}
+	if u.has(`input[name=password]`) || strings.Contains(u.text("header"), "Sign out") {
+		t.Fatal("no sign-in UI expected")
+	}
+	u.goTo("/suppliers/new")
+	u.fill(`[data-testid=supplier-name]`, "Solo Supplies")
+	u.clickNav(`[data-testid=supplier-submit]`)
+	u.reload()
+	if u.text(`[data-testid=supplier-title]`) != "Solo Supplies" {
+		t.Fatal("supplier not created")
+	}
+	var actor string
+	_ = e.Pool.QueryRow(context.Background(), `SELECT actor FROM audit_events WHERE action='supplier.create'`).Scan(&actor)
+	if actor != harness.SoleOperator {
+		t.Fatalf("audit actor %q", actor)
+	}
+}
