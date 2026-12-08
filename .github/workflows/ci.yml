@@ -105,3 +105,83 @@ jobs:
           image-ref: shop-product-portfolio:ci
           severity: CRITICAL,HIGH
           exit-code: "1"
+
+  # Publishes a release image on every push to main — only after the full
+  # suite (build) and the image scan (docker) have passed. Authenticates to
+  # AWS with GitHub OIDC (no stored keys) as a role that can push to this
+  # repository's ECR repo and nothing else; its trust only accepts this
+  # repo's main branch (eks-prod workloads/commerce-intel/github_push).
+  # Deploying stays a human PR in eks-prod-gitops (shop_docs ADR-0013); the
+  # job summary carries the exact snippet for it.
+  release:
+    name: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+      ECR_REGISTRY: 868150784168.dkr.ecr.us-east-1.amazonaws.com
+      ECR_REPOSITORY: commerce-intel/shop-product-portfolio
+      PUSH_ROLE_ARN: arn:aws:iam::868150784168:role/github-shop-product-portfolio-ecr-push
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: AWS credentials (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ env.PUSH_ROLE_ARN }}
+          role-session-name: shop-product-portfolio-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # v-prefixed (the ECR lifecycle policy keeps the last 10 v* tags) and
+      # derived from the commit only, so a re-run never mints a second tag.
+      - name: Compute tag
+        id: tag
+        run: |
+          tag="v$(git log -1 --format=%cd --date=format:%Y%m%d)-${GITHUB_SHA::12}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$tag" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "$tag is already in ECR (repository tags are immutable); nothing to push."
+          fi
+
+      - name: Build
+        if: steps.tag.outputs.exists != 'true'
+        run: docker build --build-arg VERSION=${GITHUB_SHA::12} -t "$ECR_REGISTRY/$ECR_REPOSITORY:${{ steps.tag.outputs.tag }}" .
+
+      - name: Scan the exact image being pushed
+        if: steps.tag.outputs.exists != 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
+        with:
+          image-ref: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.tag }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+      - name: Push
+        if: steps.tag.outputs.exists != 'true'
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:${{ steps.tag.outputs.tag }}"
+          docker logout "$ECR_REGISTRY"
+
+      - name: Promotion snippet
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$tag" --query 'imageDetails[0].imageDigest' --output text)
+          {
+            echo "### Release image"
+            echo ""
+            echo "\`$ECR_REGISTRY/$ECR_REPOSITORY:$tag@$digest\`"
+            echo ""
+            echo "To deploy, open a PR in hegarty/eks-prod-gitops setting, in \`apps/commerce-intel/shop-product-portfolio/kustomization.yaml\`:"
+            echo '```yaml'
+            echo "images:"
+            echo "  - name: shop-product-portfolio"
+            echo "    newName: $ECR_REGISTRY/$ECR_REPOSITORY"
+            echo "    newTag: $tag@$digest"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
