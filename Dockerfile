@@ -14,6 +14,9 @@ RUN for b in portfolio sync migrate; do \
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/portfolio /out/sync /out/migrate ./
-USER nonroot:nonroot
+# Numeric (distroless nonroot = 65532): Kubernetes' runAsNonRoot can only
+# verify a numeric USER and refuses to start a named one (first deploy,
+# 2026-12-08). TestDockerfile_NumericUser keeps it that way.
+USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/app/portfolio"]

@@ -111,8 +111,12 @@ Live AWS state, checked read-only 2026-12-06:
   `ubuntu-24.04-arm` and refuses to push a non-arm64 image. The `build`/`docker` jobs still
   run on amd64 (the Go suite is architecture-independent; the release image is scanned
   by Trivy on arm64 before push).
-- Next: promotion PR in eks-prod-gitops with the first arm64 tag@digest, wiring
-  `clusters/eks-prod/commerce-intel.yaml`, then `scripts/live-smoke.sh`.
+- #14 merged; `v20261207-1056dcaf75fd` (`sha256:18bd13f3…`, linux/arm64) promoted in
+  eks-prod-gitops#5. Both pods failed `CreateContainerConfigError`: `runAsNonRoot` can't
+  verify the named `USER nonroot`. No container started (no migration ran). Fixed in the
+  manifests (eks-prod-gitops#6, `runAsUser/runAsGroup: 65532`) and here (numeric `USER`,
+  `TestDockerfile_NumericUser`). `container-smoke.sh` can't catch this: plain Docker doesn't
+  enforce runAsNonRoot.
 
 ## Unresolved dependencies (owner)
 1. Run `eks-lifecycle up` (or `--only` the five units: `account/github_oidc`,
