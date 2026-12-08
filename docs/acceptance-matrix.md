@@ -34,6 +34,7 @@ and an update to `AllowedOperatorWrites` in `internal/web/surface_test.go`.
 | E2 | Exact margin, missing inputs, currency mismatch; kit cost with incomplete inputs | `TestUnitMargin`, `TestSumKit`, `TestBrowser_CatalogBrowseAndDetail` | unit, browser |
 | F1 | Clean install, upgrade from previous release, full rollback round trip, concurrent migrators, coexistence with other services' bookkeeping | `TestMigrations_CleanInstall`, `TestMigrations_UpgradeFromPreviousRelease`, `TestMigrations_ConcurrentMigrators`, `TestMigrations_CoexistsWithOtherServices` | integration |
 | G1 | CI runs the same suite as `make verify`; the matrix names only real tests | `TestCI_MatchesMakeVerify`, `TestAcceptanceMatrix_ReferencesRealTests` | repo check |
+| G2 | Image runs as a numeric non-root UID, so Kubernetes `runAsNonRoot` can verify it | `TestDockerfile_NumericUser` | repo check |
 
 ## Outside the deterministic suite
 

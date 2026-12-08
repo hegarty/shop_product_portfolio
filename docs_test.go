@@ -71,3 +71,26 @@ func TestCI_MatchesMakeVerify(t *testing.T) {
 		}
 	}
 }
+
+// The manifests set runAsNonRoot, which the kubelet can only verify for a
+// numeric UID: a named USER (e.g. "nonroot") fails every pod with
+// CreateContainerConfigError, as the first deploy did on 2026-12-08.
+func TestDockerfile_NumericUser(t *testing.T) {
+	b, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var users []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && strings.EqualFold(f[0], "USER") {
+			users = append(users, f[1])
+		}
+	}
+	if len(users) == 0 {
+		t.Fatal("Dockerfile sets no USER; the image would run as root")
+	}
+	last := users[len(users)-1]
+	if !regexp.MustCompile(`^[1-9][0-9]*(:[1-9][0-9]*)?$`).MatchString(last) {
+		t.Fatalf("final USER %q must be a numeric non-zero UID[:GID] so runAsNonRoot can verify it", last)
+	}
+}
