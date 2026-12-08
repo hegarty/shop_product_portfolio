@@ -99,6 +99,21 @@ Live AWS state, checked read-only 2026-12-06:
 - Not yet created (next `eks-lifecycle up`): ECR repo, Pod Identity role, GitHub OIDC
   provider. No OIDC provider existed in the account; all app ECR repos are empty.
 
+### Update 2026-12-07/08: release pipeline live
+- OIDC provider applied by hand; `up` created the ECR repo, Pod Identity role and push role
+  `github-shop-product-portfolio-ecr-push`. #13 (release job) merged.
+- First release run refused: this repo uses GitHub's **immutable OIDC subject**
+  (`repo:hegarty@1572067/shop_product_portfolio@1485946124:ref:refs/heads/main`). Fixed in
+  the role's trust (eks-prod#37, `github_oidc/role` v1.1.0); re-run pushed
+  `v20261207-4bbd341cb8b5`.
+- **That image is amd64-only and eks-prod is arm64-only** (Karpenter pool requires arm64;
+  system nodes t4g). Never promote `v20261207-4bbd341cb8b5`. The release job now runs on
+  `ubuntu-24.04-arm` and refuses to push a non-arm64 image. The `build`/`docker` jobs still
+  run on amd64 (the Go suite is architecture-independent; the release image is scanned
+  by Trivy on arm64 before push).
+- Next: promotion PR in eks-prod-gitops with the first arm64 tag@digest, wiring
+  `clusters/eks-prod/commerce-intel.yaml`, then `scripts/live-smoke.sh`.
+
 ## Unresolved dependencies (owner)
 1. Run `eks-lifecycle up` (or `--only` the five units: `account/github_oidc`,
    `ecr/shop-product-portfolio`, both `secrets/*portfolio*`, `pod_identity/product_portfolio`).

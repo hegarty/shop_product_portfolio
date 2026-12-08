@@ -113,11 +113,16 @@ jobs:
   # repo's main branch (eks-prod workloads/commerce-intel/github_push).
   # Deploying stays a human PR in eks-prod-gitops (shop_docs ADR-0013); the
   # job summary carries the exact snippet for it.
+  #
+  # Built on an arm64 runner: eks-prod runs only Graviton (arm64) nodes - the
+  # Karpenter pool requires kubernetes.io/arch=arm64 and the system nodes are
+  # t4g. The first release (v20261207-4bbd341cb8b5) was built on amd64 and
+  # would not start there; never promote that tag.
   release:
     name: release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [build, docker]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
       id-token: write
@@ -152,6 +157,13 @@ jobs:
       - name: Build
         if: steps.tag.outputs.exists != 'true'
         run: docker build --build-arg VERSION=${GITHUB_SHA::12} -t "$ECR_REGISTRY/$ECR_REPOSITORY:${{ steps.tag.outputs.tag }}" .
+
+      - name: Check the image is arm64
+        if: steps.tag.outputs.exists != 'true'
+        run: |
+          arch=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ECR_REGISTRY/$ECR_REPOSITORY:${{ steps.tag.outputs.tag }}")
+          echo "image platform: $arch"
+          test "$arch" = "linux/arm64" || { echo "::error::expected linux/arm64 (eks-prod nodes are Graviton), got $arch"; exit 1; }
 
       - name: Scan the exact image being pushed
         if: steps.tag.outputs.exists != 'true'
