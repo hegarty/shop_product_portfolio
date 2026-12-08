@@ -79,7 +79,16 @@ switch modes or move to SSO** — ADR 0003 amendment.
   `/\t/evil` became `//evil`. `safeNext` now rejects control characters and whitespace,
   checks the second character, and parses the URL; `TestSafeNext` covers these cases.
 
-## Rollout status: not deployed (as of 2026-12-06, end of day)
+## Rollout status: deployed 2026-12-08
+Live: `v20261207-1056dcaf75fd@sha256:18bd13f3…` (linux/arm64), single-operator mode,
+Flux Kustomization `flux-system/commerce-intel`. Migrations at version 2. First sync
+(01:45 UTC): 211 products, 584 variants, 1,902 observations inserted, composition
+unavailable, 0 reservations. `scripts/live-smoke.sh` with `EXPECT_IMAGE` set: all checks
+pass. The image with the numeric `USER` (#15) isn't built yet: #15's merge got a GitHub 502
+and no CI run fired; it ships with the next merge to `main` (the manifests already set
+UID 65532).
+
+### Pre-deploy record (2026-12-06, end of day)
 Merged to `main` (nothing applied to the cluster's apps yet):
 - `eks-prod` #30, #31, #32: ECR repo `commerce-intel/shop-product-portfolio`, both secret
   units, Pod Identity role `eks-prod-shop-product-portfolio`, and the account GitHub OIDC
@@ -117,6 +126,8 @@ Live AWS state, checked read-only 2026-12-06:
   manifests (eks-prod-gitops#6, `runAsUser/runAsGroup: 65532`) and here (numeric `USER`,
   `TestDockerfile_NumericUser`). `container-smoke.sh` can't catch this: plain Docker doesn't
   enforce runAsNonRoot.
+- #6 and #15 merged; Flux Ready at eks-prod-gitops `99c3820`; first sync succeeded and
+  `live-smoke.sh` passed (2026-12-08 01:45 UTC).
 
 ## Unresolved dependencies (owner)
 1. Run `eks-lifecycle up` (or `--only` the five units: `account/github_oidc`,
