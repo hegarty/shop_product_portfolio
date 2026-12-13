@@ -71,6 +71,12 @@ type Config struct {
 	Operators  []Operator `json:"operators"`
 }
 
+// SessionSource resolves a request to a session held elsewhere - the OIDC
+// mode's server-side session store (internal/oidcauth, ADR 0008).
+type SessionSource interface {
+	Lookup(r *http.Request) (Session, bool)
+}
+
 // Authenticator verifies credentials and sessions.
 type Authenticator struct {
 	key       []byte
@@ -80,6 +86,9 @@ type Authenticator struct {
 	// as this operator. csrf is then a per-process form token.
 	single *Operator
 	csrf   string
+	// external is set in OIDC mode: sessions come from the identity
+	// provider sign-in (internal/oidcauth), never from a password.
+	external SessionSource
 	// SecureCookie sets the cookie's Secure attribute (on by default;
 	// browsers treat http://localhost — the port-forward — as secure).
 	SecureCookie bool
@@ -145,8 +154,26 @@ func NewSingleOperator(id, name string) (*Authenticator, error) {
 	}, nil
 }
 
+// NewExternal returns an authenticator for OIDC mode (ADR 0008): there are
+// no passwords; sessions are created by the OIDC callback and looked up in
+// src.
+func NewExternal(src SessionSource) *Authenticator {
+	return &Authenticator{external: src, now: time.Now, SecureCookie: true, TTL: 12 * time.Hour}
+}
+
 // SingleOperator reports whether sign-in is disabled.
 func (a *Authenticator) SingleOperator() bool { return a.single != nil }
+
+// External reports whether sessions come from the OIDC sign-in.
+func (a *Authenticator) External() bool { return a.external != nil }
+
+// LoginPath is where an unauthenticated browser is sent to sign in.
+func (a *Authenticator) LoginPath() string {
+	if a != nil && a.external != nil {
+		return "/auth/login"
+	}
+	return "/login"
+}
 
 // HashPassword produces a bcrypt hash for the operators secret.
 func HashPassword(pw string) (string, error) {
@@ -159,7 +186,7 @@ func HashPassword(pw string) (string, error) {
 
 // Login verifies credentials.
 func (a *Authenticator) Login(id, password string) (Operator, bool) {
-	if a.single != nil {
+	if a.single != nil || a.external != nil {
 		return Operator{}, false
 	}
 	o, ok := a.operators[id]
@@ -212,6 +239,9 @@ func (a *Authenticator) ClearCookie(w http.ResponseWriter) {
 type Session struct {
 	Operator Operator
 	CSRF     string
+	// Issuer is set for OIDC sessions: users are identified by (Issuer,
+	// Operator.ID = the token's subject).
+	Issuer string
 }
 
 // FromRequest validates the session cookie. The operator must still exist
@@ -219,6 +249,9 @@ type Session struct {
 func (a *Authenticator) FromRequest(r *http.Request) (Session, bool) {
 	if a.single != nil {
 		return Session{Operator: *a.single, CSRF: a.csrf}, true
+	}
+	if a.external != nil {
+		return a.external.Lookup(r)
 	}
 	c, err := r.Cookie(CookieName)
 	if err != nil {

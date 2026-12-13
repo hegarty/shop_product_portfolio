@@ -39,10 +39,13 @@ go run ./cmd/migrate && go run ./cmd/portfolio
 |---|---|
 | `TENANT_ID` | Tenant (e.g. `devmoto`) |
 | `DATABASE_SECRET_ID` | RDS secret (`commerce-intel/db-credentials`); local: `DATABASE_HOST/PORT/NAME/USER/PASSWORD` |
-| `AUTH_MODE` | `single-operator` (deployed: no sign-in, `OPERATOR_ID` acts) or `operators` (password sign-in via `OPERATORS_SECRET_ID`) — ADR 0003 |
+| `AUTH_MODE` | `single-operator` (deployed today: no sign-in, `OPERATOR_ID` acts), `operators` (password sign-in via `OPERATORS_SECRET_ID`, ADR 0003) or `oidc` (sign-in through Keycloak, ADR 0008) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID` | `oidc` mode: exact issuer (e.g. `https://auth.devmoto.us/realms/devmoto`) and client (`devmoto-app`) |
+| `OIDC_CLIENT_SECRET_ID`, `SESSION_SECRET_ID` | `oidc` mode: `{"client_secret"}` and `{"session_key"}` secrets (local: `OIDC_CLIENT_JSON`, `SESSION_JSON`) |
+| `APP_BASE_URL` | `oidc` mode: the app's public origin; the callback is `<APP_BASE_URL>/auth/callback` |
 | `OPERATOR_ID`, `OPERATOR_NAME` | The operator in single-operator mode (recorded on every write) |
 | `OPERATORS_SECRET_ID` | Operators + session key secret (operators mode only) |
-| `ALLOWED_HOSTS` | Extra Host names operator pages answer to (default: localhost only) |
+| `ALLOWED_HOSTS` | Extra Host names operator pages answer to (default: localhost only). Required in `oidc` mode, where it replaces localhost |
 | `SHOPIFY_SHOP_DOMAIN`, `SHOPIFY_CREDENTIALS_SECRET_ID` | Shop and read-only app credentials (sync) |
 | `KIT_BOM_CSV` | Authoritative kit BOM export; unset in production (composition unavailable) |
 | `SYNC_INTERVAL_MINUTES` | Used to flag stale data (3 missed syncs) |

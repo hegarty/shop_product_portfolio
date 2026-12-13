@@ -8,11 +8,14 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.51.3
+	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/fergusstrange/embedded-postgres v1.34.0
+	github.com/go-jose/go-jose/v4 v4.1.4
 	github.com/go-rod/rod v0.116.2
 	github.com/hegarty/shop_platform v0.0.0-20261115183852-c7c62aac466c
 	github.com/jackc/pgx/v5 v5.13.0
 	golang.org/x/crypto v0.60.0
+	golang.org/x/oauth2 v0.38.0
 )
 
 require (

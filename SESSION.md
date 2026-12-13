@@ -3,7 +3,26 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-06** (end of day: infra PRs merged, secrets imported, GitHub OIDC provider ready to apply).
+**Last updated: 2026-12-13** (OIDC sign-in merged to main; not yet deployed).
+
+## OIDC sign-in (2026-12-08; merged to main 2026-12-13, not deployed)
+`AUTH_MODE=oidc` added (ADR 0008; platform shop_docs ADR-0019, Keycloak at
+`auth.devmoto.us`): PKCE S256 code flow (coreos/go-oidc), server-side sessions
+(migration 0003 `oidc_sessions`, expand-only), `__Host-` Lax cookies, CSRF logout with
+RP-initiated logout, `/auth/me`. **Deployed mode is still single-operator.** Switching
+production is the prepared eks-prod-gitops component `apps/commerce-intel/components/
+portfolio-oidc`, to include only after staging passes shop_keycloak `make
+verify-postdeploy` and a real user has enrolled a passkey.
+- `make verify` (2026-12-08): **PASS**, all 13 packages incl. acceptance (browser) and
+  the new `internal/oidcauth` (fake provider) + `TestOIDC_SignInAuthorizeLogout`
+  (real handler, embedded Postgres). First run failed only on the acceptance-matrix
+  mapping (new tests unmapped; rows D1c/D1d added). The integration test caught a real
+  bug: insecure-cookie (local) mode read the `__Host-` cookie names.
+- `make verify` (2026-12-13, before merge): **PASS**. Keycloak staging is live at
+  `https://auth.staging.devmoto.us` (eks-prod-gitops #7); the app's staging wiring
+  (`apps/devmoto-staging`) is the next gitops PR.
+- Not done: deployed check against real Keycloak (needs staging), back-channel logout,
+  RDS CA in the image (DB TLS is `require`, as before).
 
 ## Repository decision
 Dedicated repo `hegarty/shop_product_portfolio` (ADR 0001; platform ADR-0017 in

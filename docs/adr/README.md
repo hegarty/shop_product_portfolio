@@ -11,3 +11,4 @@ Service-level decisions. Platform-level ones live in
 - [0005 - SKU reservations: guideline version, comparison key, reconciliation](0005-sku-reservations.md)
 - [0006 - Inventory observations, kit composition and economics](0006-inventory-kits-economics.md)
 - [0007 - Release: init-container migrations, expand/contract, CronJob sync](0007-release-and-migrations.md)
+- [0008 - OIDC sign-in through the platform identity provider](0008-oidc-sign-in.md)

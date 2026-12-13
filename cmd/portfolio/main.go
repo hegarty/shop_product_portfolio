@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,9 +13,11 @@ import (
 	"time"
 
 	"github.com/hegarty/shop_platform/otelx"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/runtime"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
@@ -61,10 +64,18 @@ func run() error {
 	defer pool.Close()
 
 	var authn *auth.Authenticator
-	if cfg.AuthMode == "single-operator" {
+	var oidcClient *oidcauth.Client
+	switch cfg.AuthMode {
+	case "single-operator":
 		authn, err = auth.NewSingleOperator(cfg.OperatorID, cfg.OperatorName)
 		log.Info("auth: single-operator mode (no sign-in)", "operator", cfg.OperatorID)
-	} else {
+	case "oidc":
+		if oidcClient, err = newOIDC(ctx, cfg, sec, pool); err != nil {
+			return err
+		}
+		authn = auth.NewExternal(oidcClient)
+		log.Info("auth: OIDC sign-in", "issuer", cfg.OIDCIssuer, "client_id", cfg.OIDCClientID)
+	default:
 		var ac auth.Config
 		if err := sec.JSON(ctx, cfg.OperatorsSecretID, "OPERATORS_JSON", &ac); err != nil {
 			return err
@@ -85,6 +96,7 @@ func run() error {
 		// A sync every SYNC_INTERVAL_MINUTES; flag data stale after missing three.
 		StaleAfter:   time.Duration(cfg.SyncIntervalMinutes*3) * time.Minute,
 		AllowedHosts: cfg.AllowedHosts,
+		OIDC:         oidcClient,
 	}
 	h, err := srv.Handler()
 	if err != nil {
@@ -104,4 +116,34 @@ func run() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return hs.Shutdown(sctx)
+}
+
+// newOIDC reads the client secret and session key (Secrets Manager via Pod
+// Identity; never logged) and discovers the provider. Discovery failing at
+// start is fatal on purpose: a pod that cannot validate tokens must not
+// become ready.
+func newOIDC(ctx context.Context, cfg runtime.Config, sec *runtime.Secrets, pool *pgxpool.Pool) (*oidcauth.Client, error) {
+	var client struct {
+		ClientSecret string `json:"client_secret"`
+	}
+	if err := sec.JSON(ctx, cfg.OIDCClientSecretID, "OIDC_CLIENT_JSON", &client); err != nil {
+		return nil, err
+	}
+	var session struct {
+		SessionKey string `json:"session_key"`
+	}
+	if err := sec.JSON(ctx, cfg.SessionSecretID, "SESSION_JSON", &session); err != nil {
+		return nil, err
+	}
+	key, err := base64.StdEncoding.DecodeString(session.SessionKey)
+	if err != nil {
+		return nil, errors.New("session_key must be base64")
+	}
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return oidcauth.New(dctx, oidcauth.Config{
+		Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: client.ClientSecret,
+		BaseURL: cfg.AppBaseURL, SessionKey: key, Tenant: cfg.Tenant,
+		InsecureCookies: os.Getenv("SESSION_COOKIE_INSECURE") == "1",
+	}, &oidcauth.PGStore{Pool: pool, Tenant: cfg.Tenant})
 }

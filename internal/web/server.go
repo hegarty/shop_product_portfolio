@@ -23,6 +23,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/dbx"
+	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 )
@@ -49,6 +50,9 @@ type Server struct {
 	// AllowedHosts are extra Host names (besides localhost) operator pages
 	// answer to — e.g. a future ingress hostname.
 	AllowedHosts []string
+	// OIDC is set in AUTH_MODE=oidc (ADR 0008): sign-in through the platform
+	// identity provider; Auth is then auth.NewExternal(OIDC).
+	OIDC *oidcauth.Client
 
 	pages map[string]*template.Template
 }
@@ -80,8 +84,19 @@ func (s *Server) Routes() []Route {
 		{Method: "GET", Pattern: "/readyz", Public: true, handle: s.readyz},
 		{Method: "GET", Pattern: "/static/", Public: true, handle: s.static},
 	}
-	// Sign-in routes exist only in operators mode (ADR 0003).
-	if s.Auth == nil || !s.Auth.SingleOperator() {
+	switch {
+	case s.OIDC != nil:
+		// OIDC sign-in (ADR 0008). The callback writes only the session
+		// table; /auth/me is the signed-in user's own identity.
+		routes = append(routes,
+			Route{Method: "GET", Pattern: "/auth/login", Public: true, handle: s.oidcLogin},
+			Route{Method: "GET", Pattern: "/auth/callback", Public: true, Write: WriteSession, handle: s.oidcCallback},
+			Route{Method: "GET", Pattern: "/auth/logged-out", Public: true, handle: s.oidcLoggedOut},
+			Route{Method: "GET", Pattern: "/auth/me", Perm: auth.CatalogRead, handle: s.oidcMe},
+			Route{Method: "POST", Pattern: "/logout", Perm: auth.CatalogRead, Write: WriteSession, handle: s.oidcLogout},
+		)
+	// Password sign-in routes exist only in operators mode (ADR 0003).
+	case s.Auth == nil || !s.Auth.SingleOperator():
 		routes = append(routes,
 			Route{Method: "GET", Pattern: "/login", Public: true, handle: s.loginForm},
 			Route{Method: "POST", Pattern: "/login", Public: true, Write: WriteSession, handle: s.login},
@@ -121,13 +136,20 @@ func (s *Server) Handler() (http.Handler, error) {
 	for _, rt := range s.Routes() {
 		mux.Handle(rt.Method+" "+rt.Pattern, s.wrap(rt))
 	}
-	return securityHeaders(mux), nil
+	formAction := "'self'"
+	if s.OIDC != nil {
+		// The logout form's response redirects to the provider's
+		// end_session_endpoint; browsers apply form-action to that redirect.
+		formAction += " " + s.OIDC.IssuerOrigin()
+	}
+	return securityHeaders(mux, formAction), nil
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+func securityHeaders(next http.Handler, formAction string) http.Handler {
+	csp := "default-src 'self'; frame-ancestors 'none'; form-action " + formAction + "; base-uri 'none'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
@@ -155,7 +177,7 @@ func (s *Server) wrap(rt Route) http.Handler {
 		sess, ok := s.Auth.FromRequest(r)
 		if !ok {
 			if r.Method == http.MethodGet {
-				http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+				http.Redirect(w, r, s.Auth.LoginPath()+"?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 				return
 			}
 			s.fail(w, r, nil, http.StatusUnauthorized, "Your session has ended. Sign in again.")
@@ -182,7 +204,9 @@ func (s *Server) allowedHost(hostport string) bool {
 		h = host
 	}
 	h = strings.Trim(strings.ToLower(h), "[]")
-	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+	// With a public sign-in (OIDC) the app answers only to its configured
+	// hostnames; localhost stays allowed for port-forward access otherwise.
+	if (h == "localhost" || h == "127.0.0.1" || h == "::1") && (s.OIDC == nil || len(s.AllowedHosts) == 0) {
 		return true
 	}
 	for _, a := range s.AllowedHosts {
