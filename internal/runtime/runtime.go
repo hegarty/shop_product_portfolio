@@ -31,9 +31,16 @@ type Config struct {
 	DatabaseSecretID  string
 	ShopifySecretID   string
 	OperatorsSecretID string
-	// AuthMode: "single-operator" (no sign-in; OperatorID acts) or
-	// "operators" (sign-in against OperatorsSecretID). ADR 0003.
-	AuthMode            string
+	// AuthMode: "single-operator" (no sign-in; OperatorID acts),
+	// "operators" (sign-in against OperatorsSecretID; ADR 0003) or "oidc"
+	// (sign-in through the platform identity provider; ADR 0008).
+	AuthMode string
+	// OIDC mode (ADR 0008). Secret values come from the *_SECRET_ID secrets.
+	OIDCIssuer          string
+	OIDCClientID        string
+	OIDCClientSecretID  string // JSON {"client_secret": ...}
+	SessionSecretID     string // JSON {"session_key": base64(>= 32 bytes)}
+	AppBaseURL          string
 	OperatorID          string
 	OperatorName        string
 	AllowedHosts        []string
@@ -54,6 +61,11 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		DatabaseSecretID:    l.StringDefault("DATABASE_SECRET_ID", ""),
 		ShopifySecretID:     l.StringDefault("SHOPIFY_CREDENTIALS_SECRET_ID", ""),
 		OperatorsSecretID:   l.StringDefault("OPERATORS_SECRET_ID", ""),
+		OIDCIssuer:          l.StringDefault("OIDC_ISSUER", ""),
+		OIDCClientID:        l.StringDefault("OIDC_CLIENT_ID", ""),
+		OIDCClientSecretID:  l.StringDefault("OIDC_CLIENT_SECRET_ID", ""),
+		SessionSecretID:     l.StringDefault("SESSION_SECRET_ID", ""),
+		AppBaseURL:          l.StringDefault("APP_BASE_URL", ""),
 		OperatorID:          l.StringDefault("OPERATOR_ID", ""),
 		OperatorName:        l.StringDefault("OPERATOR_NAME", ""),
 		KitBOMCSV:           l.StringDefault("KIT_BOM_CSV", ""),
@@ -97,8 +109,23 @@ func Load(needShopify, needOperators bool) (Config, error) {
 			if c.OperatorsSecretID == "" && os.Getenv("OPERATORS_JSON") == "" {
 				errs = append(errs, "OPERATORS_SECRET_ID is required when AUTH_MODE=operators")
 			}
+		case "oidc":
+			for name, v := range map[string]string{"OIDC_ISSUER": c.OIDCIssuer, "OIDC_CLIENT_ID": c.OIDCClientID, "APP_BASE_URL": c.AppBaseURL} {
+				if v == "" {
+					errs = append(errs, name+" is required when AUTH_MODE=oidc")
+				}
+			}
+			if c.OIDCClientSecretID == "" && os.Getenv("OIDC_CLIENT_JSON") == "" {
+				errs = append(errs, "OIDC_CLIENT_SECRET_ID is required when AUTH_MODE=oidc")
+			}
+			if c.SessionSecretID == "" && os.Getenv("SESSION_JSON") == "" {
+				errs = append(errs, "SESSION_SECRET_ID is required when AUTH_MODE=oidc")
+			}
+			if len(c.AllowedHosts) == 0 {
+				errs = append(errs, "ALLOWED_HOSTS must name the app's public hostname when AUTH_MODE=oidc")
+			}
 		default:
-			errs = append(errs, fmt.Sprintf("AUTH_MODE must be single-operator or operators, not %q", c.AuthMode))
+			errs = append(errs, fmt.Sprintf("AUTH_MODE must be single-operator, operators or oidc, not %q", c.AuthMode))
 		}
 	}
 	if len(errs) > 0 {
@@ -161,7 +188,8 @@ func (s *Secrets) JSON(ctx context.Context, id, envFallback string, out any) err
 
 // NeedsAWS reports whether any secret comes from Secrets Manager.
 func (c Config) NeedsAWS() bool {
-	return c.DatabaseSecretID != "" || c.ShopifySecretID != "" || c.OperatorsSecretID != ""
+	return c.DatabaseSecretID != "" || c.ShopifySecretID != "" || c.OperatorsSecretID != "" ||
+		c.OIDCClientSecretID != "" || c.SessionSecretID != ""
 }
 
 // rdsSecret is the rds-postgres module's secret shape.
