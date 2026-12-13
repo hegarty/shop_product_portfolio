@@ -29,7 +29,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request, _ *auth.Se
 		return
 	}
 	s.Log.Info("sign-in", "issuer", sess.Issuer, "subject", sess.Operator.ID, "roles", sess.Operator.Roles)
-	http.Redirect(w, r, safeNext(next), http.StatusSeeOther)
+	http.Redirect(w, r, safeNext(next), http.StatusSeeOther) //nolint:gosec // safeNext allows only same-site absolute paths (no scheme, host, "//" or "\\")
 }
 
 func (s *Server) oidcLogout(w http.ResponseWriter, r *http.Request, sess *auth.Session) {

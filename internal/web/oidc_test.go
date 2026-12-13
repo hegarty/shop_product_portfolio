@@ -72,11 +72,11 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	}
 
 	// Anonymous: protected pages send the browser to sign in.
-	res := get("/catalog")
+	res := get("/catalog") //nolint:bodyclose // get closes every body via t.Cleanup
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/auth/login?next=%2Fcatalog" {
 		t.Fatalf("anonymous /catalog = %d %q", res.StatusCode, res.Header.Get("Location"))
 	}
-	if res := get("/auth/me"); res.StatusCode == http.StatusOK {
+	if res := get("/auth/me"); res.StatusCode == http.StatusOK { //nolint:bodyclose // get closes every body via t.Cleanup
 		t.Fatal("anonymous /auth/me returned 200")
 	}
 	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' "+strings.TrimSuffix(p.Issuer(), "/realms/devmoto")) {
@@ -84,7 +84,7 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	}
 
 	// Sign in.
-	res = get("/auth/login?next=%2Fcatalog")
+	res = get("/auth/login?next=%2Fcatalog") //nolint:bodyclose // get closes every body via t.Cleanup
 	authURL, _ := url.Parse(res.Header.Get("Location"))
 	q := authURL.Query()
 	if !strings.HasPrefix(authURL.String(), p.Issuer()+"/auth?") || q.Get("code_challenge_method") != "S256" {
