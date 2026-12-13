@@ -61,22 +61,22 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	get := func(path string) *http.Response {
+	get := func(path string) fetched {
 		t.Helper()
 		res, err := c.Get(base + path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = res.Body.Close() })
-		return res
+		defer func() { _ = res.Body.Close() }()
+		return readAll(t, res)
 	}
 
 	// Anonymous: protected pages send the browser to sign in.
-	res := get("/catalog") //nolint:bodyclose // get closes every body via t.Cleanup
+	res := get("/catalog")
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/auth/login?next=%2Fcatalog" {
 		t.Fatalf("anonymous /catalog = %d %q", res.StatusCode, res.Header.Get("Location"))
 	}
-	if res := get("/auth/me"); res.StatusCode == http.StatusOK { //nolint:bodyclose // get closes every body via t.Cleanup
+	if res := get("/auth/me"); res.StatusCode == http.StatusOK {
 		t.Fatal("anonymous /auth/me returned 200")
 	}
 	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' "+strings.TrimSuffix(p.Issuer(), "/realms/devmoto")) {
@@ -84,7 +84,7 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	}
 
 	// Sign in.
-	res = get("/auth/login?next=%2Fcatalog") //nolint:bodyclose // get closes every body via t.Cleanup
+	res = get("/auth/login?next=%2Fcatalog")
 	authURL, _ := url.Parse(res.Header.Get("Location"))
 	q := authURL.Query()
 	if !strings.HasPrefix(authURL.String(), p.Issuer()+"/auth?") || q.Get("code_challenge_method") != "S256" {
@@ -93,8 +93,7 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	code := p.Authorize(q.Get("code_challenge"), q.Get("code_challenge_method"), q.Get("nonce"))
 	res = get("/auth/callback?" + url.Values{"code": {code}, "state": {q.Get("state")}, "iss": {p.Issuer()}}.Encode())
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/catalog" {
-		b, _ := io.ReadAll(res.Body)
-		t.Fatalf("callback = %d %q %s", res.StatusCode, res.Header.Get("Location"), b)
+		t.Fatalf("callback = %d %q %s", res.StatusCode, res.Header.Get("Location"), res.Body)
 	}
 	if n := testenv.Count(t, e.Pool, "oidc_sessions"); n != 1 {
 		t.Fatalf("oidc_sessions rows = %d, want 1", n)
@@ -115,7 +114,7 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 		Issuer, Subject string
 		Roles           []string
 	}
-	if err := json.NewDecoder(res.Body).Decode(&me); err != nil || me.Issuer != p.Issuer() || me.Subject == "" || strings.Join(me.Roles, ",") != "viewer" {
+	if err := json.Unmarshal(res.Body, &me); err != nil || me.Issuer != p.Issuer() || me.Subject == "" || strings.Join(me.Roles, ",") != "viewer" {
 		t.Fatalf("/auth/me = %+v %v", me, err)
 	}
 
@@ -128,7 +127,7 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	}
 
 	// Logout: CSRF required.
-	page, _ := io.ReadAll(get("/catalog").Body)
+	page := get("/catalog").Body
 	m := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindSubmatch(page)
 	if m == nil || !strings.Contains(string(page), `action="/logout"`) {
 		t.Fatal("no logout form with a CSRF token")
@@ -150,11 +149,12 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	old := &http.Client{CheckRedirect: c.CheckRedirect}
 	req, _ := http.NewRequest("GET", base+"/catalog", nil)
 	req.AddCookie(sessionCookie)
-	res, err = old.Do(req)
+	oldRes, err := old.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = res.Body.Close()
+	res = readAll(t, oldRes)
+	_ = oldRes.Body.Close()
 	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/auth/login") {
 		t.Fatalf("old session after logout = %d %q", res.StatusCode, res.Header.Get("Location"))
 	}
@@ -163,7 +163,7 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	}
 }
 
-func postForm(t *testing.T, c *http.Client, target, origin string, v url.Values) *http.Response {
+func postForm(t *testing.T, c *http.Client, target, origin string, v url.Values) fetched {
 	t.Helper()
 	req, _ := http.NewRequest("POST", target, strings.NewReader(v.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -172,8 +172,24 @@ func postForm(t *testing.T, c *http.Client, target, origin string, v url.Values)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = res.Body.Close()
-	return res
+	defer func() { _ = res.Body.Close() }()
+	return readAll(t, res)
+}
+
+// fetched is a response whose body has been read (callers close it).
+type fetched struct {
+	StatusCode int
+	Header     http.Header
+	Body       []byte
+}
+
+func readAll(t *testing.T, res *http.Response) fetched {
+	t.Helper()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fetched{StatusCode: res.StatusCode, Header: res.Header, Body: b}
 }
 
 func mustURL(s string) *url.URL {
