@@ -3,9 +3,38 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-13** (OIDC sign-in merged to main; not yet deployed).
+**Last updated: 2026-12-15** (OIDC sign-in live in production at `https://app.devmoto.us`).
 
-## OIDC sign-in (2026-12-08; merged to main 2026-12-13, not deployed)
+## OIDC sign-in live in production (2026-12-14)
+- `eks-prod-gitops` #12 (merge `466bd8b`) added `components/portfolio-oidc` and image
+  `v20261213-bf8a8abeacc1` (`sha256:9d304d37…`). `AUTH_MODE=oidc` serves at
+  `https://app.devmoto.us` with issuer `https://auth.devmoto.us/realms/devmoto` and client
+  `devmoto-app`. **Deployed mode is no longer single-operator.**
+- **Live checks (2026-12-14):**
+  - `/healthz` returns 200.
+  - `/` and `/auth/me` return 303 to `/auth/login`, which redirects to Keycloak with PKCE
+    S256 and the exact callback `https://app.devmoto.us/auth/callback`.
+  - The owner signed in with a passkey (realm `devmoto`).
+- **Rollout finding:**
+  - The first OIDC pod crash-looped with `session_key must be base64`. The component
+    reuses `session_key` from `commerce-intel/product-portfolio/devmoto-operators`, and
+    that value was never valid base64; single-operator mode never read it.
+  - The old pod kept serving. The key was rotated to 32 random bytes (version
+    `623ae5c9`; the value was never printed), and the rollout completed.
+  - Staging uses its own session secret, so the staging check couldn't catch this.
+  - Follow-up: validate the session key at startup and in a pre-deploy check, so it
+    fails before the rollout.
+- **Edge:** from the next `eks-lifecycle up`, the public hostnames answer only the
+  owner's allow-listed address plus the cluster NAT (shop_docs ADR-0019 amendment
+  2026-12-14).
+- **Before a second user:**
+  - map Keycloak groups (`devmoto-admins` / `-operators` / `-viewers`) to the app's
+    roles;
+  - retire the dormant `operators` and `single-operator` modes (an ADR 0003 amendment).
+- Not verified live yet: the RP-initiated logout round trip, `/auth/me` contents, and
+  audit attribution of a write under the OIDC identity.
+
+## OIDC sign-in (2026-12-08; merged to main 2026-12-13)
 `AUTH_MODE=oidc` added (ADR 0008; platform shop_docs ADR-0019, Keycloak at
 `auth.devmoto.us`): PKCE S256 code flow (coreos/go-oidc), server-side sessions
 (migration 0003 `oidc_sessions`, expand-only), `__Host-` Lax cookies, CSRF logout with
