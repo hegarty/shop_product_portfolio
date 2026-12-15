@@ -27,10 +27,13 @@ every session that changes state. Public repo: no store data, no secrets.
 - **Edge:** from the next `eks-lifecycle up`, the public hostnames answer only the
   owner's allow-listed address plus the cluster NAT (shop_docs ADR-0019 amendment
   2026-12-14).
-- **Before a second user:**
-  - map Keycloak groups (`devmoto-admins` / `-operators` / `-viewers`) to the app's
-    roles;
-  - retire the dormant `operators` and `single-operator` modes (an ADR 0003 amendment).
+- **Roles already come from Keycloak:** realm groups grant `devmoto-app` client roles
+  (`devmoto-viewers` → `viewer`; `devmoto-operators` → `viewer`, `sku_reserver`,
+  `supplier_editor`; `devmoto-admins` → `admin`). The app keeps only the roles it knows,
+  and refuses sign-in (403) when none are left. The owner is in `devmoto-admins`.
+- **Before a second user:** a live check with a `devmoto-viewers` account (writes
+  refused). Then retire the dormant `operators` and `single-operator` modes (an ADR 0003
+  amendment).
 - Not verified live yet: the RP-initiated logout round trip, `/auth/me` contents, and
   audit attribution of a write under the OIDC identity.
 
