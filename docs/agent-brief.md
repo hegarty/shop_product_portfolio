@@ -30,7 +30,7 @@ create products in Shopify. **This service never writes to Shopify.**
 |---|---|---|
 | Catalog, prices, costs, stock levels | Shopify GraphQL Admin API `2026-10`, own read-only app `DevMoto-ProductPortfolio`, secret `commerce-intel/shopify/devmoto-portfolio` | `internal/shopify`, `cmd/sync` |
 | Kit composition | Authoritative BOM feed (Handled) — **none configured**; `composition.None` in production | `internal/composition` |
-| SKU rules | shop_docs `docs/sku-guideline/` (current v1.2) | `internal/skuguide` |
+| SKU rules | shop_docs `docs/sku-guideline/` (current v1.3) | `internal/skuguide` |
 | Operator identity | `AUTH_MODE=single-operator` + `OPERATOR_ID` (deployed); dormant `operators` mode uses secret `commerce-intel/product-portfolio/devmoto-operators` | `internal/auth`, ADR 0003 |
 | Database | RDS secret `commerce-intel/db-credentials`, schema `product_portfolio` | `internal/dbx`, `internal/runtime` |
 

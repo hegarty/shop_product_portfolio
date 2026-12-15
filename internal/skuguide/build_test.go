@@ -15,7 +15,7 @@ func has(r Result, sev Severity, rule string) bool {
 }
 
 // TestBuild_GuidelineExamples: the guideline's examples (as corrected in
-// v1.2) construct from their parts. Examples are fixtures, not rules: each
+// v1.3) construct from their parts. Examples are fixtures, not rules: each
 // row states which written rule makes it reservable or not.
 func TestBuild_GuidelineExamples(t *testing.T) {
 	cases := []struct {
@@ -33,11 +33,13 @@ func TestBuild_GuidelineExamples(t *testing.T) {
 		{"§13 kit suffix", Input{Category: "DMT", Item: []string{"318"}, Attributes: []string{"SV", "TI", "BB"}, Kit: true, KitBOMConfirmed: true}, "DMT-318-SV-TI-BB-KIT", true, ""},
 		{"§13 vendor kit", Input{Namespace: "MXW", Category: "BRK", Models: []string{"UB"}, Attributes: []string{"BK"}, Kit: true, KitBOMConfirmed: true}, "MXW-BRK-UB-BK-KIT", true, ""},
 		{"§1 vendor two-pack", Input{Namespace: "mxw", Category: "shl", Models: []string{"ub"}, Attributes: []string{"sv"}, PackQty: 2}, "MXW-SHL-UB-SV-2PK", true, ""},
-		{"v1.2 corrected handlebar", Input{Category: "HBR", Item: []string{"V3"}, Attributes: []string{"GLS", "BK"}}, "HBR-V3-GLS-BK", true, ""},
-		{"§1 two-model peg bracket is gated on model order", Input{Category: "PEG", Models: []string{"LBX", "ER"}, Item: []string{"BKT"}, Attributes: []string{"BK"}}, "PEG-LBX-ER-BKT-BK", false, "D2"},
-		{"live 1PK is gated", Input{Namespace: "MXW", Category: "SHL", Models: []string{"UB"}, Attributes: []string{"SV"}, PackQty: 1}, "MXW-SHL-UB-SV-1PK", false, "D3"},
-		{"undocumented fitment code is gated", Input{Category: "BDY", Models: []string{"YZ"}, Item: []string{"IGN", "CVR"}, Attributes: []string{"ICF"}}, "BDY-YZ-IGN-CVR-ICF", false, "D1"},
-		{"undefined vendor namespace is gated", Input{Namespace: "CGX", Category: "BDY", Item: []string{"DECAL"}}, "CGX-BDY-DECAL", false, "D4"},
+		{"§5 handlebar (corrected in v1.2)", Input{Category: "HBR", Item: []string{"V3"}, Attributes: []string{"GLS", "BK"}}, "HBR-V3-GLS-BK", true, ""},
+		{"§1 two models in §4 order", Input{Category: "PEG", Models: []string{"LBX", "ER"}, Attributes: []string{"BK"}}, "PEG-LBX-ER-BK", true, ""},
+		{"§13 D1 fitment codes in order", Input{Category: "PEG", Models: []string{"YZ", "TUT"}, Attributes: []string{"BK"}}, "PEG-YZ-TUT-BK", true, ""},
+		{"§13 D5 whole-bike hardware kit", Input{Category: "HDW", Models: []string{"UB"}, Attributes: []string{"TI", "BB"}, Kit: true, KitBOMConfirmed: true}, "HDW-UB-TI-BB-KIT", true, ""},
+		{"D1 RTR bike is RTM", Input{Category: "DMT", Models: []string{"YZ", "TUT", "RTM"}, Item: []string{"318"}, Attributes: []string{"BK"}}, "DMT-YZ-TUT-RTM-318-BK", true, ""},
+		{"D1 Talaria family", Input{Category: "BRK", Models: []string{"UB", "TL"}, Item: []string{"RES", "MNT"}, Attributes: []string{"BK"}}, "BRK-UB-TL-RES-MNT-BK", true, ""},
+		{"D1 rotor still RTR", Input{Category: "BRK", Models: []string{"UB"}, Item: []string{"RTR"}, Attributes: []string{"TI", "BB"}, PackQty: 12}, "BRK-UB-RTR-TI-BB-12PK", true, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -79,6 +81,14 @@ func TestBuild_RejectsWrittenRuleViolations(t *testing.T) {
 		{"kit without BOM confirmation", Input{Category: "BRK", Attributes: []string{"BK"}, Kit: true}, "§11"},
 		{"kit and multipack", Input{Category: "BRK", Attributes: []string{"BK"}, Kit: true, KitBOMConfirmed: true, PackQty: 4}, "§11"},
 		{"nothing distinguishing", Input{Category: "BRK", Models: []string{"UB"}}, "§1"},
+		{"D1 unknown fitment code", Input{Category: "BDY", Models: []string{"ZZZ"}, Attributes: []string{"BK"}}, "D1"},
+		{"D1 RTR as a fitment code", Input{Category: "DMT", Models: []string{"RTR"}, Attributes: []string{"BK"}}, "D1"},
+		{"D2 models out of order", Input{Category: "PEG", Models: []string{"TUT", "YZ"}, Attributes: []string{"BK"}}, "D2"},
+		{"D2 models out of order, table codes", Input{Category: "PEG", Models: []string{"ER", "LBX"}, Attributes: []string{"BK"}}, "D2"},
+		{"D3 1PK", Input{Namespace: "MXW", Category: "SHL", Models: []string{"UB"}, Attributes: []string{"SV"}, PackQty: 1}, "D3"},
+		{"D4 other vendor namespace", Input{Namespace: "CGX", Category: "BDY", Item: []string{"DECAL"}}, "D4"},
+		{"§4 TL with a Talaria model", Input{Category: "BRK", Models: []string{"TL", "MX"}, Attributes: []string{"BK"}}, "§4"},
+		{"§4 two Talaria models", Input{Category: "BRK", Models: []string{"XXX", "MX"}, Attributes: []string{"BK"}}, "§4"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -118,7 +128,7 @@ func TestProtectedNamespaces(t *testing.T) {
 		t.Error("house SKU flagged as protected")
 	}
 	cases := map[string]string{"sku-7f3a9c": "sku- protected", "DM-KEYCH-BK": "DM- protected", "MXW-31.8-MM-DIR": "MXW- vendor namespace",
-		"": "blank — flag for review (§2)", "UB-TI-BB-KIT": "legacy — eligible for an approved mapping (§2)", "BRK-UB-LVR-BK": "category BRK"}
+		"": "blank — flag for review (§2)", "UB-TI-BB-KIT": "legacy — frozen, kept as is (§2)", "BRK-UB-LVR-BK": "category BRK"}
 	for in, want := range cases {
 		if got := Namespace(in); got != want {
 			t.Errorf("Namespace(%q) = %q, want %q", in, got, want)
@@ -135,10 +145,47 @@ func TestKey_ComparisonRule(t *testing.T) {
 	}
 }
 
-func TestOpenDecisionsAreReferenced(t *testing.T) {
+func TestDecisionsAreComplete(t *testing.T) {
 	for _, d := range OpenDecisions {
 		if !strings.HasPrefix(d.ID, "D") || d.Question == "" || d.Evidence == "" {
-			t.Errorf("incomplete decision %+v", d)
+			t.Errorf("incomplete open decision %+v", d)
+		}
+	}
+	for _, d := range ClosedDecisions {
+		if !strings.HasPrefix(d.ID, "D") || d.Question == "" || d.Outcome == "" || d.Decided == "" {
+			t.Errorf("incomplete closed decision %+v", d)
+		}
+	}
+}
+
+// TestBuild_NothingGatedInV13: v1.3 closed every open decision, so no input
+// is gated; each is either reservable or rejected under a written rule.
+func TestBuild_NothingGatedInV13(t *testing.T) {
+	for _, in := range []Input{
+		{Category: "PEG", Models: []string{"TUT", "YZ"}, Attributes: []string{"BK"}},
+		{Category: "PEG", Models: []string{"ZZZ"}, Attributes: []string{"BK"}},
+		{Namespace: "CGX", Category: "BDY", Attributes: []string{"BK"}},
+		{Category: "SHL", Attributes: []string{"SV"}, PackQty: 1},
+	} {
+		for _, i := range Build(in).Issues {
+			if i.Severity == Gated {
+				t.Errorf("%+v gated: %+v", in, i)
+			}
+		}
+	}
+}
+
+// TestModelOrderIsAppendOnly pins the §4 order: published codes must keep
+// their positions; a new version may only append.
+func TestModelOrderIsAppendOnly(t *testing.T) {
+	want := []string{"UB", "LBX", "XXX", "ER", "S73", "YZ", "TUT", "RTM", "TL", "MX", "RID", "MAC", "FAL"}
+	got := modelCodes()
+	if len(got) < len(want) {
+		t.Fatalf("models %v", got)
+	}
+	for i, c := range want {
+		if got[i] != c {
+			t.Fatalf("position %d = %s, want %s (codes may only be appended)", i, got[i], c)
 		}
 	}
 }

@@ -3,7 +3,28 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-15** (OIDC sign-in live in production at `https://app.devmoto.us`).
+**Last updated: 2026-12-15** (SKU guideline v1.3 implemented; OIDC sign-in live in production at `https://app.devmoto.us`).
+
+## SKU guideline v1.3 (2026-12-15; merged, image not yet promoted)
+
+- The owner froze every existing SKU (the 3PL uses them) and closed D1–D5 as
+  recommended. The shop_docs edition is v1.3 (shop_docs #25, merged).
+- `internal/skuguide` now implements v1.3:
+  - `Version` is 1.3;
+  - categories gain `HDW`;
+  - fitment codes gain YZ, TUT, RTM, TL, MX, RID, MAC and FAL. The `Models` order is
+    the §4 order, pinned append-only by `TestModelOrderIsAppendOnly`;
+  - former gates are now written-rule errors: unapproved codes and `RTR` as fitment
+    (D1), models out of order (D2), `1PK` (D3), non-MXW namespaces (D4), and TL combined
+    with XXX or MX;
+  - `OpenDecisions` is empty and `ClosedDecisions` is shown on the form;
+  - imported legacy SKUs are labelled "frozen".
+- Reservations made under v1.2 keep their recorded version.
+- `DocURL` now points to the GitHub Pages copy of the guideline:
+  <https://hegarty.github.io/shop_docs/sku-guideline/current.html>.
+- `make verify` passed on 2026-12-15, covering unit, integration and browser tests.
+- Next: the usual image-promotion PR for the owner. Until it is merged, production still
+  applies v1.2.
 
 ## OIDC sign-in live in production (2026-12-14)
 - `eks-prod-gitops` #12 (merge `466bd8b`) added `components/portfolio-oidc` and image

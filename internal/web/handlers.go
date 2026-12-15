@@ -179,12 +179,13 @@ type skuFormData struct {
 	Models         []skuguide.Code
 	Abbreviations  []skuguide.Code
 	Decisions      []skuguide.Decision
+	Closed         []skuguide.Decision
 	DocURL         string
 }
 
 func (s *Server) newSKUForm() skuFormData {
 	return skuFormData{IdempotencyKey: newKey(), Categories: skuguide.Categories, Models: skuguide.Models,
-		Abbreviations: skuguide.Abbreviations, Decisions: skuguide.OpenDecisions, DocURL: skuguide.DocURL}
+		Abbreviations: skuguide.Abbreviations, Decisions: skuguide.OpenDecisions, Closed: skuguide.ClosedDecisions, DocURL: skuguide.DocURL}
 }
 
 func (s *Server) skuForm(w http.ResponseWriter, r *http.Request, sess *auth.Session) {

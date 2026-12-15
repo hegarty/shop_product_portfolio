@@ -13,13 +13,13 @@ package skuguide
 
 // Version is the guideline version this package implements. Every
 // reservation records it.
-const Version = "1.2"
+const Version = "1.3"
 
 // BaselineVersion is the supplied baseline the current version derives from.
 const BaselineVersion = "1.1"
 
-// DocURL is the stable link to the current guideline edition.
-const DocURL = "https://github.com/hegarty/shop_docs/blob/main/docs/sku-guideline/current.html"
+// DocURL is the stable, rendered link (GitHub Pages) to the current edition.
+const DocURL = "https://hegarty.github.io/shop_docs/sku-guideline/current.html"
 
 // Code is one directory entry.
 type Code struct {
@@ -28,9 +28,8 @@ type Code struct {
 	Note    string
 }
 
-// Categories: §3 directory plus §12 additions (IGN, PLT). KIT is listed in
-// §3 but §11 (the later, approved revision) forbids starting a newly
-// constructed SKU with KIT-; it is accepted only as the final -KIT suffix.
+// Categories: the §3 directory (v1.3 lists IGN and PLT there and adds HDW,
+// decision D5). KIT is not a category; it is only the final -KIT suffix (§11).
 var Categories = []Code{
 	{"BRK", "Brakes", "Calipers, brackets, levers, brake mounts, reservoirs, rotors"},
 	{"PEG", "Foot pegs", "Pegs, peg brackets, peg-related mounting hardware"},
@@ -48,24 +47,37 @@ var Categories = []Code{
 	{"BAT", "Battery / power", "Battery accessories and electrical power parts"},
 	{"IGN", "Ignition / key", "Standalone ignition assembly; use BDY for a decorative ignition cover (§12)"},
 	{"PLT", "Plate", "Distinct plate product when BRK, DMT or BDY would be misleading (§12)"},
+	{"HDW", "Hardware", "Fastener sets that span the whole bike, e.g. HDW-UB-TI-BB-KIT (D5)"},
 	{"ACC", "Accessories", "Last resort; review before assigning"},
 }
 
-// Models: §4 bike/fitment codes, in the guideline's table order. GLS is in
-// the same table but is "not a bike code" and is rejected as a model.
+// Models: §4 bike/fitment codes. The slice order IS the required order for
+// multiple models (decision D2); new codes are appended, never inserted.
 var Models = []Code{
 	{"UB", "Surron Ultra Bee", "Use when specific to Ultra Bee"},
 	{"LBX", "Surron Light Bee X", "Use for LBX fitment"},
 	{"XXX", "Talaria XXX", "Use for Talaria XXX"},
 	{"ER", "E Ride", "Use only when the product's stated compatibility supports it"},
 	{"S73", "Super73", "Use for Super73-specific products"},
+	{"YZ", "Yozma", ""},
+	{"TUT", "Tuttio", ""},
+	{"RTM", "RTR (the bike)", "RTR means rotor (§5)"},
+	{"TL", "Talaria, more than one model", "Not combined with XXX or MX"},
+	{"MX", "Talaria MX3 / MX4 / MX5", ""},
+	{"RID", "Ridstar", ""},
+	{"MAC", "MacFox", ""},
+	{"FAL", "Falcon", ""},
 }
+
+// talaria are the single-platform Talaria codes that TL replaces when a
+// product fits more than one of them (§4).
+var talaria = []string{"XXX", "MX"}
 
 // Abbreviations: §5 and §12 item/attribute codes. The list is "common", not
 // exhaustive; other uppercase tokens are allowed with a warning.
 var Abbreviations = []Code{
 	{"CAL", "Caliper", ""}, {"BKT", "Bracket", ""}, {"MNT", "Mount", ""}, {"CAP", "Cap", ""},
-	{"RES", "Reservoir", ""}, {"LVR", "Lever", ""}, {"RTR", "Rotor", ""}, {"LNK", "Link", ""},
+	{"RES", "Reservoir", ""}, {"LVR", "Lever", ""}, {"RTR", "Rotor", "Rotor only; the RTR bike is RTM"}, {"LNK", "Link", ""},
 	{"BK", "Black", ""}, {"SV", "Silver", ""}, {"BB", "Burnt blue", "Where established and unambiguous"},
 	{"PK", "Pink", "Where established and unambiguous"}, {"CF", "Carbon fiber", "Genuine carbon only (§12)"},
 	{"ICF", "Imitation carbon fiber", "§12"}, {"TI", "Titanium", "Only where material or included hardware differentiates the SKU"},
@@ -77,30 +89,33 @@ var Abbreviations = []Code{
 // Filler tokens §6 says to eliminate.
 var Filler = []string{"ALL", "EMOTO", "INC", "WITH", "BARS", "BOLTS"}
 
-// VendorNamespaces: §1/§2 define only MXW- (MXWraps fulfilment inventory).
+// VendorNamespaces: MXW- is the only vendor namespace (§2, decision D4).
 var VendorNamespaces = []Code{{"MXW", "MXWraps", "Always retain MXW-; standardize only the remainder"}}
 
-// Decision is an open question the guideline does not settle. Inputs that
-// depend on it are gated.
+// Decision is a question the guideline settles (or has yet to settle).
 type Decision struct {
 	ID       string
 	Question string
-	Evidence string
+	Evidence string // open decisions: why it is open
+	Outcome  string // closed decisions: what was decided
+	Decided  string // closed decisions: owner decision date
 }
 
-// OpenDecisions mirrors "Open decisions" in guideline v1.2. Closing one is a
+// OpenDecisions lists questions the current version leaves open; inputs that
+// depend on one are gated. v1.3 has none. Opening or closing one is a
 // guideline change: publish a new version, then update this package.
-var OpenDecisions = []Decision{
-	{"D1", "Which additional fitment codes are approved, and what do they mean?",
-		"YZ, TL, TUT, MX, RTR, RID, MAC and FAL appear in live SKUs but not in §4."},
-	{"D2", "In what fixed order are multiple model codes listed?",
-		"§4 requires 'a fixed order' but does not state it."},
-	{"D3", "Is 1PK a valid pack-quantity code?",
-		"§5/§11 show 2PK, 4PK, 6PK, 11PK; eight live SKUs end in 1PK."},
-	{"D4", "Which vendor namespaces besides MXW- are approved?",
-		"§1 allows VENDOR- prefixes but §2 defines only MXW-."},
-	// D5 is shown to operators but gates nothing: the operator chooses a
-	// §3 category, and ACC already requires a review confirmation.
-	{"D5", "What category do multi-bike titanium bolt kits use?",
-		"26 live kits start with a model code (e.g. UB-TI-BB-KIT); §11 forbids KIT- first."},
+var OpenDecisions = []Decision{}
+
+// ClosedDecisions mirrors §16 of guideline v1.3.
+var ClosedDecisions = []Decision{
+	{ID: "D1", Question: "Additional fitment codes", Decided: "2026-12-15",
+		Outcome: "YZ, TUT, TL, MX, RID, MAC, FAL approved; RTR stays rotor and the RTR bike is RTM."},
+	{ID: "D2", Question: "Order of multiple model codes", Decided: "2026-12-15",
+		Outcome: "The §4 table order."},
+	{ID: "D3", Question: "1PK", Decided: "2026-12-15",
+		Outcome: "No pack code means a single unit; 1PK is not used."},
+	{ID: "D4", Question: "Vendor namespaces", Decided: "2026-12-15",
+		Outcome: "MXW- is the only one; other vendors' products get house SKUs."},
+	{ID: "D5", Question: "Category for whole-bike bolt kits", Decided: "2026-12-15",
+		Outcome: "HDW; full body kits use BDY."},
 }

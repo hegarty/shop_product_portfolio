@@ -24,7 +24,7 @@
   <fieldset>
     <legend>Fitment (leave empty for a truly universal item; verify against product data)</legend>
     {{range .Models}}<label class="inline"><input type="checkbox" name="models" value="{{.Code}}" data-testid="model-{{.Code}}" {{if contains $.Page.Input.Models .Code}}checked{{end}}> {{.Code}} — {{.Meaning}}</label>{{end}}
-    <label>Other fitment codes <input name="other_models" value="{{.OtherModels}}" placeholder="e.g. YZ — gated until approved"></label>
+    <label>Other fitment codes <input name="other_models" value="{{.OtherModels}}" placeholder="only codes approved in §4; listed in §4 order"></label>
   </fieldset>
   <label>Item <input name="item" value="{{.ItemText}}" data-testid="item" placeholder="e.g. CAL BKT"></label>
   <label>Attributes, in order <input name="attributes" value="{{.AttrText}}" data-testid="attributes" placeholder="e.g. SV  or  58T BK  or  TI BB"></label>
@@ -51,9 +51,12 @@
 {{end}}
 
 <details>
-  <summary>Guideline codes and open decisions</summary>
+  <summary>Guideline codes and decisions</summary>
   <p>Abbreviations: {{range .Abbreviations}}<code>{{.Code}}</code> {{.Meaning}}; {{end}}</p>
-  <p>Open decisions (inputs that depend on them are gated):</p>
-  <ul>{{range .Decisions}}<li><strong>{{.ID}}</strong> {{.Question}} <span class="muted">{{.Evidence}}</span></li>{{end}}</ul>
+  <p>Fitment order for more than one model (§4): {{range $i, $m := .Models}}{{if $i}}, {{end}}<code>{{$m.Code}}</code>{{end}}.</p>
+  {{if .Decisions}}<p>Open decisions (inputs that depend on them are gated):</p>
+  <ul>{{range .Decisions}}<li><strong>{{.ID}}</strong> {{.Question}} <span class="muted">{{.Evidence}}</span></li>{{end}}</ul>{{else}}<p data-testid="no-open-decisions">No open decisions in this version.</p>{{end}}
+  <p>Decided:</p>
+  <ul>{{range .Closed}}<li data-testid="closed-decision"><strong>{{.ID}}</strong> {{.Question}}: {{.Outcome}} <span class="muted">({{.Decided}})</span></li>{{end}}</ul>
 </details>
 {{end}}{{end}}
