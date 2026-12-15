@@ -120,7 +120,7 @@ func Build(raw Input) Result {
 	case in.Namespace == "":
 	case codeIn(VendorNamespaces, in.Namespace):
 	default:
-		add(Gated, "namespace", "D4", "vendor namespace %q is not defined by the guideline (only MXW- is)", in.Namespace)
+		add(Error, "namespace", "D4", "%q is not a vendor namespace: MXW- is the only one, and other vendors' products get house SKUs", in.Namespace)
 	}
 
 	// Category (§3, §11, §12).
@@ -143,13 +143,18 @@ func Build(raw Input) Result {
 			add(Error, "models", "§4", "model %q is listed twice", m)
 		case m == "GLS":
 			add(Error, "models", "§4", "GLS is not a bike code; use it as an attribute only for a verified product line")
+		case m == "RTR":
+			add(Error, "models", "D1", "RTR means rotor; the RTR bike's fitment code is RTM")
 		case !codeIn(Models, m):
-			add(Gated, "models", "D1", "fitment code %q is not in the guideline's model table (open decision D1)", m)
+			add(Error, "models", "D1", "%q is not an approved fitment code; a new code needs a new guideline version", m)
 		}
 		seen[m] = true
 	}
-	if len(in.Models) > 1 {
-		add(Gated, "models", "D2", "the guideline requires a fixed order for multiple models but does not state it (open decision D2)")
+	if !modelsInOrder(in.Models) {
+		add(Error, "models", "D2", "list models in the §4 table order: %s", strings.Join(modelCodes(), ", "))
+	}
+	if n := countIn(in.Models, talaria); n > 1 || (n == 1 && slices.Contains(in.Models, "TL")) {
+		add(Error, "models", "§4", "for more than one Talaria model use TL alone, not XXX, MX or TL together")
 	}
 
 	// Item and attributes (§5, §6, §11, §12).
@@ -186,7 +191,7 @@ func Build(raw Input) Result {
 	case in.PackQty < 0:
 		add(Error, "pack_qty", "§5", "pack quantity cannot be negative")
 	case in.PackQty == 1:
-		add(Gated, "pack_qty", "D3", "1PK is in use but not defined by the guideline (open decision D3)")
+		add(Error, "pack_qty", "D3", "a single unit has no pack code; 1PK is not used (leave the pack quantity empty)")
 	}
 	if in.Kit {
 		if !in.KitBOMConfirmed {
@@ -254,5 +259,40 @@ func Namespace(sku string) string {
 	if codeIn(Categories, first) {
 		return "category " + first
 	}
-	return "legacy — eligible for an approved mapping (§2)"
+	return "legacy — frozen, kept as is (§2)"
+}
+
+func modelCodes() []string {
+	out := make([]string, len(Models))
+	for i, m := range Models {
+		out[i] = m.Code
+	}
+	return out
+}
+
+// modelsInOrder reports whether the known codes in ms follow the §4 table
+// order. Unknown codes are reported separately and ignored here.
+func modelsInOrder(ms []string) bool {
+	last := -1
+	for _, m := range ms {
+		i := slices.Index(modelCodes(), m)
+		if i < 0 {
+			continue
+		}
+		if i < last {
+			return false
+		}
+		last = i
+	}
+	return true
+}
+
+func countIn(ms, set []string) int {
+	n := 0
+	for _, m := range ms {
+		if slices.Contains(set, m) {
+			n++
+		}
+	}
+	return n
 }

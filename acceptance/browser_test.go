@@ -290,7 +290,7 @@ func TestBrowser_ReserveSKU(t *testing.T) {
 
 	u.goTo("/skus")
 	u.clickNav(`[data-testid=new-sku]`)
-	if v := u.text(`[data-testid=guideline-version]`); !strings.Contains(v, "v1.2") {
+	if v := u.text(`[data-testid=guideline-version]`); !strings.Contains(v, "v1.3") {
 		t.Fatalf("version not shown: %q", v)
 	}
 
@@ -303,14 +303,15 @@ func TestBrowser_ReserveSKU(t *testing.T) {
 		t.Fatal("invalid input should show a §6 error and no reserve button")
 	}
 
-	// Gated: two fitment codes (model order is an open decision).
+	// Two fitment codes: v1.3 closed D2 (§4 table order), so the form's
+	// table-ordered checkboxes give a reservable SKU and nothing is gated.
 	u.choose(`[data-testid=category]`, "PEG")
 	u.fill(`[data-testid=item]`, "BKT")
 	u.check(`[data-testid=model-LBX]`, true)
 	u.check(`[data-testid=model-ER]`, true)
 	u.clickNav(`[data-testid=preview]`)
-	if !u.has(`[data-testid=issue][data-severity=gated][data-rule=D2]`) || u.has(`[data-testid=reserve]`) {
-		t.Fatal("multi-model should be gated on D2")
+	if s := u.text(`[data-testid=preview-sku]`); s != "PEG-LBX-ER-BKT-BK" || u.has(`[data-testid=issue][data-severity=gated]`) || !u.has(`[data-testid=reserve]`) {
+		t.Fatalf("multi-model in §4 order should be reservable: %q", s)
 	}
 	u.check(`[data-testid=model-LBX]`, false)
 	u.check(`[data-testid=model-ER]`, false)
@@ -349,12 +350,12 @@ func TestBrowser_ReserveSKU(t *testing.T) {
 	}
 	reservationPath := u.path()
 	u.reload()
-	if u.text(`[data-testid=reservation-version]`) != "v1.2" || u.text(`[data-testid=status]`) != "reserved" || u.text(`[data-testid=reserved-by]`) != harness.Reserver {
+	if u.text(`[data-testid=reservation-version]`) != "v1.3" || u.text(`[data-testid=status]`) != "reserved" || u.text(`[data-testid=reserved-by]`) != harness.Reserver {
 		t.Fatal("reservation did not persist with its version and actor")
 	}
 	var dbVersion string
 	_ = e.Pool.QueryRow(context.Background(), `SELECT guideline_version FROM sku_reservations WHERE sku='BRK-UB-RTR-220'`).Scan(&dbVersion)
-	if dbVersion != "1.2" {
+	if dbVersion != "1.3" {
 		t.Fatalf("stored version %q", dbVersion)
 	}
 

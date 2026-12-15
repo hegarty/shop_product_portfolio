@@ -68,11 +68,11 @@ func TestReserve_RejectsExistingShopifySKU(t *testing.T) {
 	}
 }
 
-func TestReserve_InvalidAndGatedInputsRejected(t *testing.T) {
+func TestReserve_InvalidInputsRejected(t *testing.T) {
 	e := harness.New(t)
 	for _, in := range []skuguide.Input{
 		{Category: "KIT", Item: []string{"X"}},                                  // §11
-		{Category: "PEG", Models: []string{"LBX", "ER"}, Item: []string{"BKT"}}, // gated D2
+		{Category: "PEG", Models: []string{"ER", "LBX"}, Item: []string{"BKT"}}, // D2: not in §4 order
 	} {
 		if _, _, err := store(e).Reserve(context.Background(), reservations.Request{Input: in, IdempotencyKey: "x" + in.Category, Actor: "op"}); !errors.Is(err, reservations.ErrNotReservable) {
 			t.Fatalf("%+v: %v", in, err)
