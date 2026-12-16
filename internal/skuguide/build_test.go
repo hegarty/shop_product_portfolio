@@ -71,7 +71,6 @@ func TestBuild_RejectsWrittenRuleViolations(t *testing.T) {
 		{"missing category", Input{Item: []string{"BKT"}}, "§1"},
 		{"KIT as leading category", Input{Category: "KIT", Item: []string{"TI"}}, "§11"},
 		{"unknown category", Input{Category: "BKT", Item: []string{"SV"}}, "§3"},
-		{"ACC without review", Input{Category: "ACC", Item: []string{"STK"}}, "§3"},
 		{"GLS as model", Input{Category: "HBR", Models: []string{"GLS"}, Attributes: []string{"BK"}}, "§4"},
 		{"duplicate model", Input{Category: "PEG", Models: []string{"UB", "UB"}, Attributes: []string{"BK"}}, "§4"},
 		{"punctuation", Input{Category: "DMT", Item: []string{"31.8"}, Attributes: []string{"BK"}}, "§6"},
@@ -112,9 +111,10 @@ func TestBuild_Warnings(t *testing.T) {
 	if !has(long, Warning, "§6") || !long.Reservable() {
 		t.Fatalf("over-25 should warn, not block: %q %+v", long.SKU, long.Issues)
 	}
-	acc := Build(Input{Category: "ACC", Item: []string{"STK"}, CategoryReviewed: true})
+	// ACC needs no extra confirmation (the owner removed the review gate, 2026-12-16).
+	acc := Build(Input{Category: "ACC", Item: []string{"STK"}})
 	if !acc.Reservable() {
-		t.Fatalf("reviewed ACC should be reservable: %+v", acc.Issues)
+		t.Fatalf("ACC should be reservable without a review flag: %+v", acc.Issues)
 	}
 }
 

@@ -20,7 +20,6 @@
       <option value="">— choose the most specific functional category —</option>
       {{range .Categories}}<option value="{{.Code}}" {{if eq $.Page.Input.Category .Code}}selected{{end}}>{{.Code}} — {{.Meaning}}: {{.Note}}</option>{{end}}
     </select></label>
-  <label class="inline"><input type="checkbox" name="category_reviewed" {{if .Input.CategoryReviewed}}checked{{end}}> I reviewed the category (required for ACC)</label>
   <fieldset>
     <legend>Fitment (leave empty for a truly universal item; verify against product data)</legend>
     {{range .Models}}<label class="inline"><input type="checkbox" name="models" value="{{.Code}}" data-testid="model-{{.Code}}" {{if contains $.Page.Input.Models .Code}}checked{{end}}> {{.Code}} — {{.Meaning}}</label>{{end}}

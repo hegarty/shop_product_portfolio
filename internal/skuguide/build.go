@@ -27,9 +27,6 @@ type Input struct {
 	// KitBOMConfirmed: the operator confirms the kit is BOM-backed in the
 	// fulfilment provider (§11, §13).
 	KitBOMConfirmed bool `json:"kit_bom_confirmed"`
-	// CategoryReviewed: required for ACC, "last resort; review before
-	// assigning" (§3).
-	CategoryReviewed bool `json:"category_reviewed"`
 }
 
 // Severity of an Issue.
@@ -131,8 +128,6 @@ func Build(raw Input) Result {
 		add(Error, "category", "§11", "do not start a new SKU with KIT-; choose the component category and mark it as a kit (-KIT suffix)")
 	case !codeIn(Categories, in.Category):
 		add(Error, "category", "§3", "%q is not in the category directory; do not create a new code per product", in.Category)
-	case in.Category == "ACC" && !in.CategoryReviewed:
-		add(Error, "category", "§3", "ACC is a last resort: confirm the category was reviewed before assigning it")
 	}
 
 	// Models (§4).
