@@ -4,6 +4,8 @@
 the deployment runs in single-operator mode (below). Revisit when a second person needs
 access, when the app gets an ingress, or when the platform gets an identity system
 (shop_docs ADR-0007); the target then is SSO via IAM Identity Center behind an OIDC proxy.
+**Amended 2026-12-16: superseded in deployment by [ADR 0008](0008-oidc-sign-in.md)** —
+production has run `AUTH_MODE=oidc` since 2026-12-14; both modes below are dormant.
 
 ## Context
 Writes must be attributable and restricted, but the platform has no users, no SSO and no
@@ -54,3 +56,22 @@ access *is* the access control: do not grant it to anyone else without switching
 stay in place so the switch needs no infrastructure change. Covered by
 `TestAuth_SingleOperatorMode`, `TestSingleOperator_NoSignInButProtected`,
 `TestBrowser_SingleOperatorMode`.
+
+## Amendment (2026-12-16): OIDC is the deployed mode; the modes above are dormant
+
+**Context.** Since 2026-12-14 the app is public at `https://app.devmoto.us` and runs
+`AUTH_MODE=oidc` ([ADR 0008](0008-oidc-sign-in.md)). Single-operator mode assumed that
+port-forward access was the access control. That no longer holds once the app is public.
+
+**Decision.**
+- `single-operator` must not be deployed again while the app has a public hostname.
+- `operators` (password) mode stays dormant.
+- Both modes stay in the code and their tests keep running until they are retired.
+  Retiring them removes the code, the tests and the dormant operators-secret fields
+  except `session_key`, which OIDC mode still reads.
+- **Retirement trigger:** a live check with a `devmoto-viewers` account (writes refused).
+  That check comes before any second user.
+
+**Consequences.** Roles now come from Keycloak groups (ADR 0008), not from the operators
+secret. Audit rows written before 2026-12-14 carry `OPERATOR_ID` (`owner`); later rows
+carry the Keycloak subject.
