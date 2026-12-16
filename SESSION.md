@@ -5,7 +5,7 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-15** (SKU guideline v1.3 implemented; OIDC sign-in live in production at `https://app.devmoto.us`).
 
-## SKU guideline v1.3 (2026-12-15; merged, image not yet promoted)
+## SKU guideline v1.3 (2026-12-15; merged as #24, promoted in eks-prod-gitops #15)
 
 - The owner froze every existing SKU (the 3PL uses them) and closed D1–D5 as
   recommended. The shop_docs edition is v1.3 (shop_docs #25, merged).
@@ -23,8 +23,11 @@ every session that changes state. Public repo: no store data, no secrets.
 - `DocURL` now points to the GitHub Pages copy of the guideline:
   <https://hegarty.github.io/shop_docs/sku-guideline/current.html>.
 - `make verify` passed on 2026-12-15, covering unit, integration and browser tests.
-- Next: the usual image-promotion PR for the owner. Until it is merged, production still
-  applies v1.2.
+- Image `v20261215-523e07fd4ea1` (`sha256:f785b012…`) was promoted to staging and
+  production in `eks-prod-gitops` #15. It also carries the x/crypto and aws-sdk bumps,
+  and no migrations. It rolls out on the next `eks-lifecycle up`.
+- After that `up`: passkey sign-in, the SKU form showing v1.3, `/auth/me`, logout, and
+  `make verify-postdeploy` run locally.
 
 ## OIDC sign-in live in production (2026-12-14)
 - `eks-prod-gitops` #12 (merge `466bd8b`) added `components/portfolio-oidc` and image
