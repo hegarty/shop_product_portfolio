@@ -198,7 +198,7 @@ func readSKUForm(r *http.Request, d *skuFormData) {
 		Namespace: f.Get("namespace"), Category: f.Get("category"),
 		Models:  append(f["models"], strings.Fields(strings.ReplaceAll(f.Get("other_models"), ",", " "))...),
 		Item:    []string{f.Get("item")},
-		PackQty: 0, Kit: f.Get("kit") == "on", KitBOMConfirmed: f.Get("kit_bom_confirmed") == "on", CategoryReviewed: f.Get("category_reviewed") == "on",
+		PackQty: 0, Kit: f.Get("kit") == "on", KitBOMConfirmed: f.Get("kit_bom_confirmed") == "on",
 		Attributes: []string{f.Get("attributes")},
 	}
 	if n, err := strconv.Atoi(strings.TrimSpace(f.Get("pack_qty"))); err == nil {
