@@ -15,6 +15,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/harness"
+	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
 	"github.com/hegarty/shop_product_portfolio/internal/testenv"
 	"github.com/hegarty/shop_product_portfolio/internal/web"
 )
@@ -165,6 +166,22 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 		_ = r.Body.Close()
 		if r.StatusCode != http.StatusMethodNotAllowed {
 			t.Errorf("%s /suppliers/1 = %d, want 405", m, r.StatusCode)
+		}
+	}
+}
+
+// TestSKUList_LinksGuidelineForViewers: the reservations list is the only SKU page a
+// viewer can open, so it must link the current guideline edition.
+func TestSKUList_LinksGuidelineForViewers(t *testing.T) {
+	e := harness.New(t)
+	app := e.StartApp()
+	code, body := get(t, app.Login(t, harness.Viewer), "/skus")
+	if code != http.StatusOK {
+		t.Fatalf("viewer GET /skus = %d", code)
+	}
+	for _, want := range []string{`data-testid="guideline-link"`, `href="` + skuguide.DocURL + `"`, "v" + skuguide.Version} {
+		if !strings.Contains(body, want) {
+			t.Errorf("viewer /skus missing %q", want)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 {{define "title"}}SKU reservations · Product Portfolio{{end}}
 {{define "content"}}{{with .Page}}
 <h1>SKU reservations</h1>
+<p data-testid="guideline-link">New SKUs follow the <a href="{{.DocURL}}" target="_blank" rel="noopener">DevMoto SKU Construction Standard <strong>v{{$.Guideline}}</strong></a>.</p>
 {{if $.Session.Operator.Can "sku:reserve"}}<p><a class="button" href="/skus/new" data-testid="new-sku">Create and reserve a SKU</a></p>{{end}}
 <table data-testid="reservations">
   <thead><tr><th>SKU</th><th>Status</th><th>Guideline</th><th>Reserved</th><th>Shopify</th></tr></thead>

@@ -162,7 +162,7 @@ func (s *Server) skuList(w http.ResponseWriter, r *http.Request, sess *auth.Sess
 		s.internal(w, r, sess, err)
 		return
 	}
-	s.render(w, r, sess, http.StatusOK, "skus", map[string]any{"Reservations": list})
+	s.render(w, r, sess, http.StatusOK, "skus", map[string]any{"Reservations": list, "DocURL": skuguide.DocURL})
 }
 
 type skuFormData struct {
