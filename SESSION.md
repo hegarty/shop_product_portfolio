@@ -3,7 +3,7 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-15** (SKU guideline v1.3 implemented; OIDC sign-in live in production at `https://app.devmoto.us`).
+**Last updated: 2026-12-16** (v1.3 live in production after `up`; PR #26 open: Go 1.26.12, guideline link on `/skus`, ACC gate removed).
 
 ## SKU guideline v1.3 (2026-12-15; merged as #24, promoted in eks-prod-gitops #15)
 
@@ -26,8 +26,25 @@ every session that changes state. Public repo: no store data, no secrets.
 - Image `v20261215-523e07fd4ea1` (`sha256:f785b012…`) was promoted to staging and
   production in `eks-prod-gitops` #15. It also carries the x/crypto and aws-sdk bumps,
   and no migrations. It rolls out on the next `eks-lifecycle up`.
-- After that `up`: passkey sign-in, the SKU form showing v1.3, `/auth/me`, logout, and
-  `make verify-postdeploy` run locally.
+- **Live checks after the owner's `up` (2026-12-16):** the owner signed in at
+  `https://app.devmoto.us` as their Keycloak user with a passkey. `/auth/me` showed the
+  production issuer and `roles: ["admin"]`. The SKU form shows v1.3. Still to check:
+  logout (the RP-initiated round trip) and `make verify-postdeploy`.
+- **Passkeys are per account and per site.** The owner's YubiKey was refused because it
+  isn't enrolled for their user in realm `devmoto`. Recommended: add it as a second
+  passkey (account console → Account security → Signing in), so losing one device
+  doesn't lock the only admin out.
+
+## PR #26 (2026-12-16, open)
+- **Go 1.26.10 → 1.26.12:** Trivy failed the `docker` job on every branch with five HIGH
+  stdlib CVEs (CVE-2026-97044/97047/97048/97049/97053).
+- **`/skus` links the SKU Construction Standard:** it is the only SKU page a viewer can
+  open. Covered by `TestSKUList_LinksGuidelineForViewers` (matrix row B1).
+- **ACC review gate removed:** the owner judged it unwarranted. The §3 "last resort" note
+  stays as guidance only; the shop_docs §3 text still says "review before assigning".
+- `make verify` passed on go1.26.12, both with and without the ACC change. CI: `build`,
+  `docker`, `govulncheck`, `lint` and `trufflehog` pass.
+- Next: the owner merges, then the image-promotion PR in eks-prod-gitops.
 
 ## OIDC sign-in live in production (2026-12-14)
 - `eks-prod-gitops` #12 (merge `466bd8b`) added `components/portfolio-oidc` and image
