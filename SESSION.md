@@ -3,9 +3,34 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-15** (SKU guideline v1.3 implemented; OIDC sign-in live in production at `https://app.devmoto.us`).
+**Last updated: 2026-12-16** (v1.3 live in production after `up`; PR #26 merged: Go 1.26.12, guideline link on `/skus`, ACC gate removed; ADRs 0003/0005/0008 amended; GS1 waiting on the 3PL).
 
-## SKU guideline v1.3 (2026-12-15; merged, image not yet promoted)
+## Open items (2026-12-16)
+- **GS1 at unit level:** undecided. The owner asked the 3PL and is waiting for an answer.
+  Nothing is implemented for it (ADR 0005 amendment).
+- **Promote PR #26's image:** after the release job, prepare the eks-prod-gitops
+  promotion PR for the owner.
+- **Live checks still to do:**
+  - logout round trip;
+  - `make verify-postdeploy`;
+  - audit attribution of a write under the Keycloak subject;
+  - the allow-list from outside (403 from another address, eks-prod #45 test plan).
+- **Before a second user:** a live check with a `devmoto-viewers` account, then retire
+  the `single-operator` and `operators` modes (ADR 0003 amendment 2026-12-16).
+- **Follow-ups:** check the session key at startup and before deploy; OIDC back-channel
+  logout; enrol the owner's YubiKey as a second passkey.
+
+## Failed `up` on 2026-12-15 (fixed)
+- `eks-lifecycle up` failed at `us-east-1/workloads/identity/edge`. AWS WAF rejected the
+  IP set description, because WAFv2 descriptions can't contain parentheses. The text came
+  from `edge/public_alb` v1.1.0, and its mocked tests didn't catch it.
+- **Fix:** terraform #36 released `edge/public_alb` v1.1.1, which removes the parentheses
+  and adds a test checking AWS's description pattern. eks-prod #45 bumped the pin.
+- The failed run had already created the ALB, listeners and rules, but no WAF or DNS
+  records. The owner's next `up` (2026-12-16) adopted them, and the app answered at
+  `https://app.devmoto.us` (`/healthz` 200 from the owner's address).
+
+## SKU guideline v1.3 (2026-12-15; merged as #24, promoted in eks-prod-gitops #15)
 
 - The owner froze every existing SKU (the 3PL uses them) and closed D1–D5 as
   recommended. The shop_docs edition is v1.3 (shop_docs #25, merged).
@@ -23,8 +48,28 @@ every session that changes state. Public repo: no store data, no secrets.
 - `DocURL` now points to the GitHub Pages copy of the guideline:
   <https://hegarty.github.io/shop_docs/sku-guideline/current.html>.
 - `make verify` passed on 2026-12-15, covering unit, integration and browser tests.
-- Next: the usual image-promotion PR for the owner. Until it is merged, production still
-  applies v1.2.
+- Image `v20261215-523e07fd4ea1` (`sha256:f785b012…`) was promoted to staging and
+  production in `eks-prod-gitops` #15. It also carries the x/crypto and aws-sdk bumps,
+  and no migrations. It rolls out on the next `eks-lifecycle up`.
+- **Live checks after the owner's `up` (2026-12-16):** the owner signed in at
+  `https://app.devmoto.us` as their Keycloak user with a passkey. `/auth/me` showed the
+  production issuer and `roles: ["admin"]`. The SKU form shows v1.3. Still to check:
+  logout (the RP-initiated round trip) and `make verify-postdeploy`.
+- **Passkeys are per account and per site.** The owner's YubiKey was refused because it
+  isn't enrolled for their user in realm `devmoto`. Recommended: add it as a second
+  passkey (account console → Account security → Signing in), so losing one device
+  doesn't lock the only admin out.
+
+## PR #26 (2026-12-16, merged)
+- **Go 1.26.10 → 1.26.12:** Trivy failed the `docker` job on every branch with five HIGH
+  stdlib CVEs (CVE-2026-97044/97047/97048/97049/97053).
+- **`/skus` links the SKU Construction Standard:** it is the only SKU page a viewer can
+  open. Covered by `TestSKUList_LinksGuidelineForViewers` (matrix row B1).
+- **ACC review gate removed:** the owner judged it unwarranted. The §3 "last resort" note
+  stays as guidance only; the shop_docs §3 text still says "review before assigning".
+- `make verify` passed on go1.26.12, both with and without the ACC change. CI: `build`,
+  `docker`, `govulncheck`, `lint` and `trufflehog` pass.
+- Next: the image-promotion PR in eks-prod-gitops, prepared for the owner.
 
 ## OIDC sign-in live in production (2026-12-14)
 - `eks-prod-gitops` #12 (merge `466bd8b`) added `components/portfolio-oidc` and image

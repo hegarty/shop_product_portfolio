@@ -1,6 +1,7 @@
 # 0008: OIDC sign-in through the platform identity provider
 
-**Status:** Proposed 2026-12-08. Implements the target that ADR 0003 deferred ("SSO …
+**Status:** Proposed 2026-12-08. **Accepted; deployed to production 2026-12-14**
+(eks-prod-gitops #12). Implements the target that ADR 0003 deferred ("SSO …
 when the app gets an ingress, or when the platform gets an identity system"). Platform
 side: shop_docs ADR-0019 (Keycloak, `https://auth.devmoto.us/realms/devmoto`).
 
@@ -65,3 +66,28 @@ default.
   provider. `TestOIDC_SignInAuthorizeLogout` runs the real handler with the Postgres
   session store. Deployed behaviour, including passkeys and cookies in a real browser,
   is checked by `shop_keycloak`'s `make verify-postdeploy` against staging.
+
+## Deployment record (2026-12-14 to 2026-12-16)
+
+- **Live at** `https://app.devmoto.us`, with issuer `https://auth.devmoto.us/realms/devmoto`
+  and client `devmoto-app`.
+- **Verified live:**
+  - redirect to Keycloak with PKCE S256 and the exact callback;
+  - passkey sign-in;
+  - `/auth/me` returns the production issuer and the roles mapped from groups (`admin`
+    for the owner);
+  - the SKU form shows guideline v1.3 under this identity.
+
+  Not yet verified live: the RP-initiated logout round trip, and audit attribution of a
+  write under the Keycloak subject.
+- **Session key finding.** The first OIDC pod crash-looped with
+  `session_key must be base64`, because the reused operators-secret value had never been
+  valid base64 and single-operator mode never read it. The key was rotated, and the old
+  pod kept serving throughout.
+  Follow-up: check the session key at startup and in a pre-deploy check.
+- **Passkeys are per site and per account.** A security key enrolled elsewhere is refused
+  until it is added to the user's account in realm `devmoto`. Recommended for every
+  admin: enrol a second passkey so losing one device doesn't lock them out.
+- **Edge.** From the 2026-12-16 `up`, the public hostnames answer only the owner's
+  allow-listed address plus the cluster NAT (shop_docs ADR-0019 amendment). The app's
+  calls to Keycloak go out through the NAT.
