@@ -1,0 +1,93 @@
+{{define "title"}}Document {{.Page.Doc.ID}} · Product Portfolio{{end}}
+{{define "content"}}{{$review := $.Session.Operator.Can "cost:review"}}{{with .Page}}{{$changed := .Changed}}
+<p><a href="/documents">← Documents</a></p>
+<h1 data-testid="document-title">{{.Doc.OriginalFilename}}</h1>
+{{if .Duplicate}}<p class="notice" data-testid="duplicate">This file was already uploaded; this is the existing document.</p>{{end}}
+<dl class="grid">
+  <dt>Status</dt><dd><span class="badge" data-testid="document-status">{{.Doc.Status}}</span>{{if .Doc.JobError}} <span class="muted" data-testid="job-error">({{.Doc.JobError}}, attempt {{.Doc.JobAttempts}})</span>{{end}}</dd>
+  <dt>Declared type</dt><dd>{{.Doc.DeclaredType}}</dd>
+  <dt>File</dt><dd><a href="/documents/{{.Doc.ID}}/file" data-testid="document-download">download original</a> <span class="muted">{{.Doc.MediaType}}, {{.Doc.SizeBytes}} bytes, SHA-256 <code>{{.Doc.SHA256}}</code></span></dd>
+  <dt>Uploaded</dt><dd>{{when .Doc.UploadedAt}} by {{.Doc.UploadedBy}}</dd>
+  {{with .Extraction}}<dt>Extraction</dt><dd data-testid="extraction-meta">#{{.ID}} · {{if eq .Source "manual"}}manual entry by {{.CreatedBy}}{{else}}{{.ModelID}} on {{.ModelPlatform}}, {{.PromptVersion}}{{end}} · schema {{.SchemaVersion}} · {{when .CreatedAt}}</dd>{{end}}
+</dl>
+{{if eq .Doc.JobStatus "failed"}}
+<div class="card" data-testid="failed-actions">
+  <p>Extraction failed{{if .Doc.JobError}} ({{.Doc.JobError}}){{end}}. Retry it, or key the document by hand.</p>
+  {{if $.Session.Operator.Can "document:upload"}}<form method="post" action="/documents/{{.Doc.ID}}/retry" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" data-testid="retry">Retry extraction</button></form>{{end}}
+  {{if and $review (not .Extraction)}}<form method="post" action="/documents/{{.Doc.ID}}/manual" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" data-testid="manual">Enter manually</button></form>{{end}}
+</div>
+{{end}}
+
+{{with .Draft}}
+<p class="notice">This is an <strong>unverified draft</strong>. Values are as printed; corrected values are marked ✎. Nothing here is a cost yet.</p>
+
+<h2>Checks {{if $.Page.Blocking}}<span class="badge warn" data-testid="blocking">needs attention</span>{{else}}<span class="badge" data-testid="no-blocking">no blocking issues</span>{{end}}</h2>
+<ul data-testid="checks">{{range $.Page.Checks}}
+  <li data-testid="check" data-check="{{.Name}}" data-severity="{{.Severity}}"><span class="badge {{if eq .Severity "blocking"}}warn{{end}}">{{.Severity}}</span> {{.Message}}{{if .Path}} <a href="?path={{.Path}}#correct" class="muted">({{.Path}})</a>{{end}}</li>
+{{end}}</ul>
+
+<h2>Document</h2>
+<dl class="grid">
+  <dt>Kind</dt><dd data-testid="doc-kind">{{.Document.Kind}}{{if index $changed "document.kind"}} ✎{{end}}</dd>
+  <dt>Title as printed</dt><dd>{{template "val" (dict "v" .Document.TitleAsPrinted "p" "document.title_as_printed" "c" $changed)}}</dd>
+</dl>
+<h2>Supplier</h2>
+<dl class="grid">{{$sup := .Supplier}}{{range $.Page.SupplierFields}}
+  <dt>{{.}}</dt><dd>{{template "val" (dict "v" (index $sup .) "p" (printf "supplier.%s" .) "c" $changed)}}</dd>{{end}}
+</dl>
+<h2>Header</h2>
+<dl class="grid" data-testid="header">{{$hdr := .Header}}{{range $.Page.Headers}}
+  <dt>{{.}}</dt><dd data-field="{{.}}">{{template "val" (dict "v" (index $hdr .) "p" (printf "header.%s" .) "c" $changed)}}</dd>{{end}}
+</dl>
+
+<h2>Lines ({{len .Lines}})</h2>
+<table data-testid="lines" class="dense">
+  <thead><tr><th>#</th><th>Supplier part</th><th>DevMoto SKU</th><th>Description</th><th>Colour</th><th>Qty</th><th>UoM</th><th>Unit price</th><th>Line total</th></tr></thead>
+  <tbody>{{range $.Page.Lines}}{{$i := .Index}}{{$v := .Values}}
+    <tr data-testid="line" data-line="{{$i}}">
+      <td>{{add $i 1}}</td>
+      {{range $f := list "supplier_part_no" "devmoto_sku" "description" "color" "quantity" "unit_of_measure" "unit_price" "line_total"}}
+      <td data-field="{{$f}}">{{template "val" (dict "v" (index $v $f) "p" (printf "lines[%d].%s" $i $f) "c" $changed)}}</td>{{end}}
+    </tr>
+    <tr class="sub"><td></td><td colspan="8"><details><summary class="muted">all fields</summary><dl class="grid">{{range $.Page.LineFields}}
+      <dt>{{.}}</dt><dd>{{template "val" (dict "v" (index $v .) "p" (printf "lines[%d].%s" $i .) "c" $changed)}}</dd>{{end}}</dl></details></td></tr>
+  {{end}}</tbody>
+</table>
+
+<h2>Charges and adjustments</h2>
+<table data-testid="charges">
+  <thead><tr><th>#</th><th>Kind</th><th>Label</th><th>Amount</th></tr></thead>
+  <tbody>{{range $i, $c := .Charges}}
+    <tr data-testid="charge"><td>{{add $i 1}}</td><td>{{$c.Kind}}</td>
+      <td>{{template "val" (dict "v" $c.LabelAsPrinted "p" (printf "charges[%d].label_as_printed" $i) "c" $changed)}}</td>
+      <td data-field="amount">{{template "val" (dict "v" $c.Amount "p" (printf "charges[%d].amount" $i) "c" $changed)}}</td></tr>
+  {{else}}<tr><td colspan="4">None printed.</td></tr>{{end}}</tbody>
+</table>
+
+{{if .Notes}}<h2>Notes from extraction</h2>
+<ul data-testid="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{end}}
+
+{{if and .Draft $review}}
+<h2 id="correct">Correct a value</h2>
+{{if .Saved}}<p class="notice" data-testid="saved">Correction saved.</p>{{end}}
+{{if .Error}}<p class="error" data-testid="form-error">{{.Error}}</p>{{end}}
+<form method="post" action="/documents/{{.Doc.ID}}/corrections" class="narrow" data-testid="correct-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
+  <label>Field <input name="path" value="{{.CorrectPath}}" required placeholder="e.g. lines[2].unit_price" data-testid="correct-path"></label>
+  <p class="muted">Use <code>lines[{{.NextLine}}].…</code> to add a line, <code>charges[{{.NextCharge}}].…</code> to add a charge. Kinds: document {{join .DocumentKinds ", "}}; charge {{join .ChargeKinds ", "}}.</p>
+  <label>Value as printed (empty = not printed) <input name="value" maxlength="2000" data-testid="correct-value"></label>
+  <label>Reason <input name="reason" required maxlength="500" data-testid="correct-reason"></label>
+  <button type="submit" class="primary" data-testid="correct-submit">Save correction</button>
+</form>
+{{end}}
+
+{{if .Edits}}<h2>Corrections</h2>
+<table data-testid="edits">
+  <thead><tr><th>Field</th><th>Was</th><th>Now</th><th>Reason</th><th>By</th></tr></thead>
+  <tbody>{{range .Edits}}<tr><td><code>{{.Path}}</code></td><td>{{with .OldValue}}{{.}}{{else}}—{{end}}</td><td>{{with .NewValue}}{{.}}{{else}}(not printed){{end}}</td><td>{{.Reason}}</td><td>{{.EditedBy}}, {{when .EditedAt}}</td></tr>{{end}}</tbody>
+</table>{{end}}
+{{end}}{{end}}
+
+{{define "val"}}{{$v := index . "v"}}{{if eq $v.Presence "missing"}}<span class="muted">—</span>{{else}}<span class="val {{if eq $v.Confidence "low"}}low{{end}}" title="{{$v.Presence}}{{with $v.Page}}, page {{.}}{{end}}{{with $v.Evidence}}: {{.}}{{end}} ({{$v.Confidence}} confidence)">{{$v.String}}</span>{{if ne $v.Presence "explicit"}} <span class="badge">{{$v.Presence}}</span>{{end}}{{end}}{{if index (index . "c") (index . "p")}} <span title="corrected" data-testid="corrected">✎</span>{{end}}{{end}}

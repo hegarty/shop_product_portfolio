@@ -98,6 +98,13 @@ func run() error {
 		AllowedHosts: cfg.AllowedHosts,
 		OIDC:         oidcClient,
 	}
+	if cfg.FinanceEnabled {
+		if srv.Documents, err = cfg.DocumentStore(ctx, pool); err != nil {
+			return err
+		}
+		srv.FinanceEnabled = true
+		log.Info("financial documents enabled", "bucket", cfg.DocumentsBucket)
+	}
 	h, err := srv.Handler()
 	if err != nil {
 		return err

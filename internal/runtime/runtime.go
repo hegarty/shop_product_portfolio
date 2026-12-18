@@ -13,15 +13,18 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/hegarty/shop_platform/config"
 	"github.com/hegarty/shop_platform/logging"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hegarty/shop_product_portfolio/internal/dbx"
+	"github.com/hegarty/shop_product_portfolio/internal/documents"
 )
 
 // Config is the service configuration (no secret values).
@@ -49,6 +52,13 @@ type Config struct {
 	SSLMode             string
 	OTelEndpoint        string
 	SyncIntervalMinutes int
+	// Financial documents (docs/adr/0009). FinanceEnabled serves the
+	// document routes; DocumentsBucket is the S3 bucket (ADR-0020).
+	FinanceEnabled   bool
+	DocumentsBucket  string
+	AWSRegion        string
+	ExtractionModel  string
+	ExtractionEffort string
 	// Local-development overrides (used only when the secret IDs are empty).
 	localDB dbx.Config
 }
@@ -73,6 +83,11 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		SSLMode:             l.StringDefault("DATABASE_SSLMODE", "require"),
 		OTelEndpoint:        l.StringDefault("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 		SyncIntervalMinutes: l.IntDefault("SYNC_INTERVAL_MINUTES", 15),
+		FinanceEnabled:      os.Getenv("FINANCE_ENABLED") == "true",
+		DocumentsBucket:     l.StringDefault("DOCUMENTS_BUCKET", ""),
+		AWSRegion:           l.StringDefault("AWS_REGION", ""),
+		ExtractionModel:     l.StringDefault("EXTRACTION_MODEL", "anthropic.claude-opus-5-5"),
+		ExtractionEffort:    l.StringDefault("EXTRACTION_EFFORT", "medium"),
 	}
 	if needShopify {
 		c.ShopDomain = l.String("SHOPIFY_SHOP_DOMAIN")
@@ -96,6 +111,14 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		return c, err
 	}
 	var errs []string
+	if c.FinanceEnabled && c.DocumentsBucket == "" {
+		errs = append(errs, "DOCUMENTS_BUCKET is required when FINANCE_ENABLED=true")
+	}
+	switch c.ExtractionEffort {
+	case "low", "medium", "high", "xhigh", "max":
+	default:
+		errs = append(errs, fmt.Sprintf("EXTRACTION_EFFORT must be low, medium, high, xhigh or max, not %q", c.ExtractionEffort))
+	}
 	if needShopify && c.ShopifySecretID == "" && os.Getenv("SHOPIFY_CREDENTIALS_JSON") == "" {
 		errs = append(errs, "SHOPIFY_CREDENTIALS_SECRET_ID is required")
 	}
@@ -190,6 +213,22 @@ func (s *Secrets) JSON(ctx context.Context, id, envFallback string, out any) err
 func (c Config) NeedsAWS() bool {
 	return c.DatabaseSecretID != "" || c.ShopifySecretID != "" || c.OperatorsSecretID != "" ||
 		c.OIDCClientSecretID != "" || c.SessionSecretID != ""
+}
+
+// DocumentStore builds the financial-document store over the S3 bucket,
+// using the pod's role (default AWS chain).
+func (c Config) DocumentStore(ctx context.Context, pool *pgxpool.Pool) (*documents.Store, error) {
+	if c.DocumentsBucket == "" {
+		return nil, errors.New("DOCUMENTS_BUCKET is not set")
+	}
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("aws config: %w", err)
+	}
+	return &documents.Store{
+		Pool: pool, Tenant: c.Tenant, Now: time.Now,
+		Blobs: &documents.S3{Client: s3.NewFromConfig(awsCfg), Bucket: c.DocumentsBucket},
+	}, nil
 }
 
 // rdsSecret is the rds-postgres module's secret shape.

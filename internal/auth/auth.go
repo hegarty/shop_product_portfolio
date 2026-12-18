@@ -35,6 +35,13 @@ const (
 	CatalogRead   Permission = "catalog:read"
 	SKUReserve    Permission = "sku:reserve"
 	SupplierWrite Permission = "supplier:write"
+	// FinanceRead shows costs, margins and financial documents (shop_docs
+	// ADR-0020, owner decision B5: viewers no longer see costs).
+	FinanceRead Permission = "finance:read"
+	// DocumentUpload uploads financial documents and retries extraction.
+	DocumentUpload Permission = "document:upload"
+	// CostReview corrects extraction drafts. It creates no financial record.
+	CostReview Permission = "cost:review"
 )
 
 // Roles map to permissions. Every role can read the catalog.
@@ -42,7 +49,9 @@ var Roles = map[string][]Permission{
 	"viewer":          {CatalogRead},
 	"sku_reserver":    {CatalogRead, SKUReserve},
 	"supplier_editor": {CatalogRead, SupplierWrite},
-	"admin":           {CatalogRead, SKUReserve, SupplierWrite},
+	"finance_viewer":  {CatalogRead, FinanceRead},
+	"cost_reviewer":   {CatalogRead, FinanceRead, DocumentUpload, CostReview},
+	"admin":           {CatalogRead, SKUReserve, SupplierWrite, FinanceRead, DocumentUpload, CostReview},
 }
 
 // Operator is one person who can sign in.

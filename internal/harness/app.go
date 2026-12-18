@@ -1,9 +1,11 @@
 package harness
 
 import (
+	"bytes"
 	"encoding/base64"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +32,9 @@ const (
 	Reserver = "reserver"
 	Editor   = "editor"
 	Admin    = "admin"
+	// Finance roles (M2).
+	FinanceViewer = "finviewer"
+	Reviewer      = "reviewer"
 )
 
 // AuthConfig returns synthetic operators.
@@ -43,7 +48,8 @@ func AuthConfig(t testing.TB) auth.Config {
 	}
 	return auth.Config{
 		SessionKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
-		Operators:  []auth.Operator{op(Viewer, "viewer"), op(Reserver, "sku_reserver"), op(Editor, "supplier_editor"), op(Admin, "admin")},
+		Operators: []auth.Operator{op(Viewer, "viewer"), op(Reserver, "sku_reserver"), op(Editor, "supplier_editor"), op(Admin, "admin"),
+			op(FinanceViewer, "finance_viewer"), op(Reviewer, "cost_reviewer")},
 	}
 }
 
@@ -81,9 +87,10 @@ func (e *Env) start(a *auth.Authenticator) *App {
 	t := e.T
 	srv := &web.Server{
 		Auth: a, Catalog: e.Reader(), Pool: e.Pool, Now: e.Clock.Now,
-		Reservations: &reservations.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
-		Suppliers:    &suppliers.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
-		Log:          slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		Reservations:   &reservations.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
+		Suppliers:      &suppliers.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
+		Log:            slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		FinanceEnabled: true, Documents: e.Docs(),
 	}
 	h, err := srv.Handler()
 	if err != nil {
@@ -142,6 +149,24 @@ func (a *App) Open(t testing.TB) *Client {
 		c.CSRF = string(m[1])
 	}
 	return c
+}
+
+// Upload posts a multipart document upload with the session's CSRF token.
+func (c *Client) Upload(t testing.TB, filename string, b []byte, declared, key string) *http.Response {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("csrf", c.CSRF)
+	_ = mw.WriteField("declared_type", declared)
+	_ = mw.WriteField("idempotency_key", key)
+	fw, _ := mw.CreateFormFile("file", filename)
+	_, _ = fw.Write(b)
+	_ = mw.Close()
+	res, err := c.Client.Post(c.Base+"/documents", mw.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
 }
 
 // Post submits a form with the session's CSRF token.

@@ -1,0 +1,18 @@
+{{define "title"}}Upload a document · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<p><a href="/documents">← Documents</a></p>
+<h1>Upload a document</h1>
+{{if .Error}}<p class="error" data-testid="form-error">{{.Error}}</p>{{end}}
+<form method="post" action="/documents" enctype="multipart/form-data" data-testid="document-form" class="narrow">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="idempotency_key" value="{{.IdempotencyKey}}">
+  <label>File (PDF, JPEG, PNG or WEBP, up to {{.MaxMB}} MB)
+    <input type="file" name="file" required accept="application/pdf,image/jpeg,image/png,image/webp" data-testid="document-file"></label>
+  <label>Document type
+    <select name="declared_type" required data-testid="document-type">
+      {{range .Types}}<option value="{{.}}"{{if eq . $.Page.Declared}} selected{{end}}>{{.}}</option>{{end}}
+    </select></label>
+  <button type="submit" class="primary" data-testid="document-submit">Upload</button>
+</form>
+<p class="muted">The original is kept unchanged for at least two years. Uploading the same file again opens the existing document.</p>
+{{end}}{{end}}

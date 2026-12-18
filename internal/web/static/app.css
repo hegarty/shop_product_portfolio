@@ -45,3 +45,8 @@ td.no_data, td.not_reported { color:var(--warn); font-style:italic; }
 .copy input { max-width:340px; font:16px ui-monospace, Menlo, monospace; }
 .pager { display:flex; gap:12px; align-items:center; }
 @media (max-width: 640px) { .top .who { margin-left:0; } table { font-size:13px; } }
+/* Financial documents (M2) */
+form.inline { display:inline-block; margin-right:8px; }
+table.dense td, table.dense th { padding:3px 6px; font-size:13px; }
+tr.sub td { border-top:none; padding-top:0; }
+.val.low { background:var(--warnbg); }

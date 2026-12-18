@@ -15,6 +15,7 @@
     <a href="/catalog">Catalog</a>
     <a href="/skus">SKU reservations</a>
     <a href="/suppliers">Suppliers</a>
+    {{if and .Finance (.Session.Operator.Can "finance:read")}}<a href="/documents" data-testid="nav-documents">Documents</a>{{end}}
   </nav>
   <form method="post" action="/logout" class="who">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

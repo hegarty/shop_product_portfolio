@@ -6,6 +6,8 @@ package harness
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -13,6 +15,9 @@ import (
 
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/composition"
+	"github.com/hegarty/shop_product_portfolio/internal/documents"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/shopify"
 	"github.com/hegarty/shop_product_portfolio/internal/shopify/shopifyfake"
@@ -30,6 +35,9 @@ type Env struct {
 	Shop   *shopifyfake.Server
 	Clock  *testenv.Clock
 	Syncer *syncer.Syncer
+	// Financial documents (M2): in-memory blobs and a scripted model.
+	Blobs *documents.Memory
+	Model *extractiontest.Fake
 }
 
 // New builds an environment with the fixture catalog and BOM.
@@ -49,7 +57,7 @@ func New(t testing.TB) *Env {
 		t.Fatal(err)
 	}
 	return &Env{
-		T: t, Pool: pool, Shop: shop, Clock: clock,
+		T: t, Pool: pool, Shop: shop, Clock: clock, Blobs: &documents.Memory{}, Model: &extractiontest.Fake{},
 		Syncer: &syncer.Syncer{
 			Pool: pool, Tenant: Tenant, Now: clock.Now,
 			Source:      &shopify.Source{Client: client, Now: clock.Now},
@@ -67,6 +75,35 @@ func (e *Env) Sync() syncer.Result {
 		e.T.Fatalf("sync: %v", err)
 	}
 	return r
+}
+
+// Docs returns the document store over the in-memory blobs.
+func (e *Env) Docs() *documents.Store {
+	return &documents.Store{Pool: e.Pool, Blobs: e.Blobs, Tenant: Tenant, Now: e.Clock.Now}
+}
+
+// Worker returns an extraction worker using the scripted model. log may be
+// nil (discarded).
+func (e *Env) Worker(log *slog.Logger) *extraction.Worker {
+	if log == nil {
+		log = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+	return &extraction.Worker{Docs: e.Docs(), Model: e.Model, Log: log}
+}
+
+// Drain runs the worker until no job is ready now.
+func (e *Env) Drain() {
+	e.T.Helper()
+	w := e.Worker(nil)
+	for {
+		ran, err := w.RunOnce(context.Background())
+		if err != nil {
+			e.T.Fatalf("worker: %v", err)
+		}
+		if !ran {
+			return
+		}
+	}
 }
 
 // Reader returns a catalog reader.

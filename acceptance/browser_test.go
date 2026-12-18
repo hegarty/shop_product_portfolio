@@ -24,6 +24,7 @@ import (
 	"github.com/go-rod/rod/lib/proto"
 
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/harness"
 	"github.com/hegarty/shop_product_portfolio/internal/shopify/shopifyfake"
@@ -192,7 +193,9 @@ func numOf(gid string) string { return gid[strings.LastIndex(gid, "/")+1:] }
 func TestBrowser_CatalogBrowseAndDetail(t *testing.T) {
 	e := harness.New(t)
 	e.Sync()
-	u := open(t, e.StartApp(), harness.Viewer)
+	// Economics are shown to finance roles only (owner decision B5;
+	// TestFinance_CostVisibilityByRole covers the plain viewer).
+	u := open(t, e.StartApp(), harness.FinanceViewer)
 
 	u.goTo("/catalog")
 	total := 8 + fixtures.FillerCount
@@ -471,6 +474,66 @@ func TestBrowser_SupplierAttach(t *testing.T) {
 	u.goTo("/catalog/products/" + numOf(fixtures.ProdPegs))
 	if s := u.text(fmt.Sprintf(`[data-item="%s"] [data-testid=variant-suppliers]`, numOf(fixtures.ItemPegBlack))); !strings.Contains(s, "Acme Machining") {
 		t.Fatalf("supplier not shown on product: %q", s)
+	}
+}
+
+// TestBrowser_UploadAndReviewDocument (M2): a reviewer uploads an invoice
+// in the browser, sees it queued, and after extraction reviews the draft
+// (checks, flagged anomaly), corrects a value with a reason and sees the
+// correction after a reload. A finance viewer sees the draft read-only.
+func TestBrowser_UploadAndReviewDocument(t *testing.T) {
+	e := harness.New(t)
+	app := e.StartApp()
+	fx := extractiontest.RoundedPricesDDP()
+	e.Model.Script(fx.Bytes, fx.Draft)
+	file := filepath.Join(t.TempDir(), "order 0417.pdf")
+	if err := os.WriteFile(file, fx.Bytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	u := open(t, app, harness.Reviewer)
+	u.goTo("/catalog")
+	u.clickNav(`[data-testid=nav-documents]`)
+	u.clickNav(`[data-testid=new-document]`)
+	u.pg().MustElement(`[data-testid=document-file]`).MustSetFiles(file)
+	u.choose(`[data-testid=document-type]`, "invoice")
+	u.clickNav(`[data-testid=document-submit]`)
+	if got := u.text(`[data-testid=document-title]`); got != "order 0417.pdf" {
+		t.Fatalf("title %q", got)
+	}
+	if st := u.text(`[data-testid=document-status]`); st != "queued" {
+		t.Fatalf("status before extraction %q", st)
+	}
+
+	e.Drain()
+	u.reload()
+	if st := u.text(`[data-testid=document-status]`); st != "extracted" {
+		t.Fatalf("status after extraction %q", st)
+	}
+	if !u.has(`[data-testid=no-blocking]`) || len(u.texts(`[data-testid=line]`)) != 6 {
+		t.Fatal("draft not shown with 6 lines and no blocking checks")
+	}
+	if n := u.text(`[data-testid=notes]`); !strings.Contains(n, "disagrees with the colour column") {
+		t.Fatalf("anomaly note %q", n)
+	}
+
+	u.fill(`[data-testid=correct-path]`, "lines[2].color")
+	u.fill(`[data-testid=correct-value]`, "Silver")
+	u.fill(`[data-testid=correct-reason]`, "photo shows silver, as the SKU says")
+	u.clickNav(`[data-testid=correct-submit]`)
+	if !u.has(`[data-testid=saved]`) {
+		t.Fatal("correction not confirmed")
+	}
+	u.reload()
+	cell := u.text(`[data-testid=line][data-line="2"] [data-field=color]`)
+	if !strings.Contains(cell, "Silver") || !strings.Contains(cell, "✎") {
+		t.Fatalf("corrected cell %q", cell)
+	}
+
+	fv := open(t, app, harness.FinanceViewer)
+	fv.goTo("/documents/1")
+	if fv.has(`[data-testid=correct-form]`) || !fv.has(`[data-testid=lines]`) {
+		t.Fatal("finance viewer should see the draft without the correction form")
 	}
 }
 
