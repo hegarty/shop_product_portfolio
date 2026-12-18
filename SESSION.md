@@ -40,13 +40,27 @@ every session that changes state. Public repo: no store data, no secrets.
 - **Not verified:** the live model (Bedrock access not enabled yet); field accuracy on
   real documents (to check privately, outside Git); golangci-lint and govulncheck
   locally (not installed; CI runs them).
-- **Hand-offs before deploying M2** (prepared as PRs; the owner applies or merges):
-  - S3 bucket with Object Lock, plus IAM (S3 put/get; Bedrock invoke) on
-    `eks-prod-shop-product-portfolio`;
-  - Bedrock model access;
-  - `eks-lifecycle` retain entry;
-  - `extract` Deployment and environment variables in `eks-prod-gitops`;
-  - Keycloak roles and group mappings in `shop_keycloak`.
+- **Merged as #27 (2026-12-18).** The first `ci` run on main failed only because CI
+  could not download the embedded-Postgres binary ("no version found matching 16.9.0").
+  A rerun passed, and the release job pushed `v20261218-ab9248a32ab7`
+  (`sha256:5cc2dba8…d939a9`).
+- **Hand-offs prepared 2026-12-18.** The owner applies or merges them, in this order:
+  1. hegarty/shop_keycloak#6: `finance_viewer` and `cost_reviewer` roles; groups
+     `devmoto-finance-viewers` and `devmoto-cost-reviewers`. Existing groups are
+     unchanged, so operators need one of the new groups to keep seeing costs.
+  2. hegarty/eks-lifecycle#28: retain entry for `s3/financial_documents`.
+  3. hegarty/eks-prod#47: the bucket (Object Lock governance mode, 730 days; Glacier IR
+     after 180 days), then the IAM role. The role gets S3 put/get on objects, plus
+     `bedrock-mantle:CreateInference` on `project/*`, conditioned on
+     `bedrock-mantle:Model`. That key's value format is undocumented; confirm it on the
+     first call.
+  4. Console: Bedrock model access for Claude Opus 5.5 in us-east-1.
+  5. hegarty/eks-prod-gitops#16 (promotion): the image above and
+     `components/portfolio-finance`, which carries the finance env on web, S3 egress,
+     and the `shop-product-portfolio-extract` Deployment with its own egress-only
+     network policy. Staging is unchanged.
+
+  This also covers the open item "promote PR #26's image".
 - **Two samples the owner supplied** were read locally only and are not in any repo.
   The synthetic fixtures (`internal/extraction/extractiontest`) reproduce their
   patterns.
@@ -54,8 +68,10 @@ every session that changes state. Public repo: no store data, no secrets.
 ## Open items (2026-12-16)
 - **GS1 at unit level:** undecided. The owner asked the 3PL and is waiting for an answer.
   Nothing is implemented for it (ADR 0005 amendment).
-- **Promote PR #26's image:** after the release job, prepare the eks-prod-gitops
-  promotion PR for the owner.
+- **Promote PR #26's image:** included in eks-prod-gitops#16 (with M2).
+- **CLAUDE.md** still says "Exactly two operator write workflows". ADR 0009 added two,
+  so there are four. Suggested wording for the owner: "only the workflows in
+  `AllowedOperatorWrites`; adding one needs an ADR and test changes".
 - **Live checks still to do:**
   - logout round trip;
   - `make verify-postdeploy`;
