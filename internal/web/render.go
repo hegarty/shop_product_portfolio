@@ -16,7 +16,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
 )
 
-var pageNames = []string{"login", "error", "catalog", "product", "item", "skus", "sku_form", "sku", "suppliers", "supplier_form", "supplier"}
+var pageNames = []string{"login", "error", "catalog", "product", "item", "skus", "sku_form", "sku", "suppliers", "supplier_form", "supplier", "documents", "document_form", "document"}
 
 func (s *Server) parse() error {
 	funcs := template.FuncMap{
@@ -27,6 +27,14 @@ func (s *Server) parse() error {
 		"add":       func(a, b int) int { return a + b },
 		"metric":    metricLabel,
 		"stateText": stateText,
+		"list":      func(v ...string) []string { return v },
+		"dict": func(kv ...any) map[string]any {
+			m := map[string]any{}
+			for i := 0; i+1 < len(kv); i += 2 {
+				m[fmt.Sprint(kv[i])] = kv[i+1]
+			}
+			return m
+		},
 		"contains": func(list []string, v string) bool {
 			for _, x := range list {
 				if x == v {
@@ -113,10 +121,11 @@ type layoutData struct {
 	Page      any
 	CSRF      string
 	SignIn    bool // operators mode: show sign-out
+	Finance   bool // financial-document routes are served
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, sess *auth.Session, status int, page string, data any) {
-	ld := layoutData{Session: sess, Page: data, Guideline: skuguide.Version, SignIn: !s.Auth.SingleOperator()}
+	ld := layoutData{Session: sess, Page: data, Guideline: skuguide.Version, SignIn: !s.Auth.SingleOperator(), Finance: s.FinanceEnabled}
 	if sess != nil {
 		ld.CSRF = sess.CSRF
 		if st, err := s.Catalog.Sync(r.Context()); err == nil {

@@ -1,0 +1,15 @@
+{{define "title"}}Documents · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<h1>Financial documents</h1>
+<p class="muted">Supplier invoices and similar documents. Extraction produces a draft for review; nothing here is a cost until it is approved (coming in the next milestone).</p>
+{{if $.Session.Operator.Can "document:upload"}}<p><a class="button" href="/documents/new" data-testid="new-document">Upload a document</a></p>{{end}}
+<table data-testid="documents">
+  <thead><tr><th>#</th><th>File</th><th>Type</th><th>Status</th><th>Uploaded</th></tr></thead>
+  <tbody>{{range .Documents}}
+    <tr data-testid="document-row"><td><a href="/documents/{{.ID}}">{{.ID}}</a></td>
+      <td><a href="/documents/{{.ID}}">{{.OriginalFilename}}</a></td><td>{{.DeclaredType}}</td>
+      <td><span class="badge" data-testid="document-status">{{.Status}}</span></td>
+      <td>{{when .UploadedAt}} by {{.UploadedBy}}</td></tr>
+  {{else}}<tr><td colspan="5">No documents yet.</td></tr>{{end}}</tbody>
+</table>
+{{end}}{{end}}

@@ -1,0 +1,213 @@
+package extraction
+
+import (
+	"fmt"
+	"math/big"
+	"regexp"
+	"strings"
+)
+
+// Severity of a check result.
+type Severity string
+
+// Severities. Blocking results will stop approval (M3); in M2 they are shown.
+const (
+	Blocking Severity = "blocking"
+	Warning  Severity = "warning"
+	Info     Severity = "info"
+	Passed   Severity = "passed"
+)
+
+// Check is one deterministic check result. Messages contain figures and
+// field names only, never free text from the document.
+type Check struct {
+	Name     string
+	Severity Severity
+	Path     string // where to look, when one field is at fault
+	Message  string
+}
+
+// MethodVersion identifies the check rules; stored with results in M3.
+const MethodVersion = "checks-v1"
+
+var moneyJunk = regexp.MustCompile(`(?i)(US\$|USD|US|\$|€|£|¥|RMB|CNY|EUR|GBP|,|\s)`)
+
+// ParseAmount reads a printed amount exactly: currency symbols and codes,
+// thousands separators and spaces are dropped; "(12.50)" and "-12.50" are
+// negative. ok=false for anything else: never a guess, never zero.
+func ParseAmount(s string) (*big.Rat, int, bool) {
+	t := strings.TrimSpace(s)
+	neg := false
+	if strings.HasPrefix(t, "(") && strings.HasSuffix(t, ")") {
+		neg, t = true, t[1:len(t)-1]
+	}
+	t = moneyJunk.ReplaceAllString(t, "")
+	if strings.HasPrefix(t, "-") {
+		neg, t = !neg, t[1:]
+	}
+	if t == "" || strings.ContainsAny(t, "+-eE/") {
+		return nil, 0, false
+	}
+	r, ok := new(big.Rat).SetString(t)
+	if !ok {
+		return nil, 0, false
+	}
+	dp := 0
+	if _, frac, has := strings.Cut(t, "."); has {
+		dp = len(frac)
+	}
+	if neg {
+		r.Neg(r)
+	}
+	return r, dp, true
+}
+
+// ParseQuantity reads a printed quantity: a plain non-negative decimal
+// (thousands separators allowed). "Black 80" is not a quantity.
+func ParseQuantity(s string) (*big.Rat, bool) {
+	t := strings.ReplaceAll(strings.TrimSpace(s), ",", "")
+	if t == "" || strings.ContainsAny(t, "+-eE/ ") {
+		return nil, false
+	}
+	r, ok := new(big.Rat).SetString(t)
+	return r, ok && r.Sign() >= 0
+}
+
+func fmtRat(r *big.Rat) string { return r.FloatString(2) }
+
+// Run checks the effective draft. It never changes it.
+func Run(d Draft) []Check {
+	var out []Check
+	add := func(name string, sev Severity, path, format string, a ...any) {
+		out = append(out, Check{Name: name, Severity: sev, Path: path, Message: fmt.Sprintf(format, a...)})
+	}
+
+	for _, f := range []string{"invoice_number", "invoice_date", "invoice_total", "currency"} {
+		if d.Header[f].Presence == "missing" {
+			add("required", Blocking, "header."+f, "%s is missing", f)
+		}
+	}
+	if d.Supplier["name"].Presence == "missing" {
+		add("required", Blocking, "supplier.name", "supplier name is missing")
+	}
+	if len(d.Lines) == 0 {
+		add("required", Blocking, "", "no lines were extracted")
+	}
+	for f, v := range map[string]Value{"header.currency": d.Header["currency"], "header.invoice_total": d.Header["invoice_total"]} {
+		if v.Presence == "inferred" || v.Presence == "calculated" {
+			add("presence", Warning, f, "%s is %s, not printed; confirm it", f, v.Presence)
+		}
+	}
+	if d.Document.Kind == "proforma" || d.Document.Kind == "quote" || d.Document.Kind == "order_confirmation" {
+		add("document_kind", Warning, "document.kind", "document is a %s, not a final invoice: its costs can only be provisional", d.Document.Kind)
+	}
+
+	// Lines: the line total is authoritative. A difference from qty × printed
+	// unit price within the printed price's rounding is informational.
+	sumLines := new(big.Rat)
+	sumQty := new(big.Rat)
+	linesOK, qtyOK := true, true
+	for i, l := range d.Lines {
+		at := fmt.Sprintf("lines[%d]", i)
+		total, _, totalOK := ParseAmount(l["line_total"].String())
+		qty, qOK := ParseQuantity(l["quantity"].String())
+		price, priceDP, priceOK := ParseAmount(l["unit_price"].String())
+		if !qOK {
+			qtyOK = false
+			add("line_quantity", Blocking, at+".quantity", "line %d: quantity %q is not a number", i+1, l["quantity"].String())
+		} else {
+			sumQty.Add(sumQty, qty)
+		}
+		if !totalOK {
+			linesOK = false
+			add("line_total", Blocking, at+".line_total", "line %d: line total is missing or not a number", i+1)
+			continue
+		}
+		sumLines.Add(sumLines, total)
+		if !qOK || !priceOK {
+			continue
+		}
+		expected := new(big.Rat).Mul(qty, price)
+		if disc, _, ok := ParseAmount(l["line_discount"].String()); ok {
+			expected.Sub(expected, new(big.Rat).Abs(disc))
+		}
+		diff := new(big.Rat).Sub(total, expected)
+		if diff.Sign() == 0 {
+			continue
+		}
+		// Half a unit of the price's last printed digit, per unit.
+		halfUnit := new(big.Rat).SetFrac(big.NewInt(1), new(big.Int).Mul(big.NewInt(2), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(priceDP)), nil)))
+		tol := new(big.Rat).Mul(halfUnit, qty)
+		if new(big.Rat).Abs(diff).Cmp(tol) <= 0 {
+			unit := new(big.Rat).Quo(total, qty)
+			add("line_arithmetic", Info, at+".line_total", "line %d: printed unit price is rounded; line total %s is authoritative (exact unit price %s)",
+				i+1, fmtRat(total), unit.FloatString(4))
+		} else {
+			add("line_arithmetic", Blocking, at+".line_total", "line %d: %s × %s = %s, but the line total is %s",
+				i+1, qty.FloatString(2), price.FloatString(priceDP), fmtRat(expected), fmtRat(total))
+		}
+	}
+
+	if v := d.Header["printed_total_quantity"]; v.Presence != "missing" && qtyOK && len(d.Lines) > 0 {
+		if want, ok := ParseQuantity(v.String()); !ok {
+			add("quantity_total", Warning, "header.printed_total_quantity", "printed total quantity is not a number")
+		} else if want.Cmp(sumQty) != 0 {
+			add("quantity_total", Blocking, "header.printed_total_quantity", "line quantities sum to %s, printed total quantity is %s", sumQty.FloatString(2), want.FloatString(2))
+		} else {
+			add("quantity_total", Passed, "", "line quantities sum to the printed total (%s)", want.FloatString(0))
+		}
+	}
+
+	if !linesOK {
+		return out
+	}
+	if v := d.Header["subtotal"]; v.Presence != "missing" {
+		if sub, _, ok := ParseAmount(v.String()); !ok {
+			add("subtotal", Blocking, "header.subtotal", "subtotal is not a number")
+		} else if sub.Cmp(sumLines) != 0 {
+			add("subtotal", Blocking, "header.subtotal", "line totals sum to %s, subtotal is %s", fmtRat(sumLines), fmtRat(sub))
+		} else {
+			add("subtotal", Passed, "", "line totals sum to the subtotal (%s)", fmtRat(sub))
+		}
+	}
+
+	// Total = lines + charges. A deposit request is a payment instruction,
+	// not a charge. A discount reduces the total whichever sign is printed.
+	expected := new(big.Rat).Set(sumLines)
+	chargesOK := true
+	for i, c := range d.Charges {
+		if c.Kind == "deposit_request" {
+			continue
+		}
+		amt, _, ok := ParseAmount(c.Amount.String())
+		if !ok {
+			chargesOK = false
+			add("charge_amount", Blocking, fmt.Sprintf("charges[%d].amount", i), "charge %d (%s): amount is missing or not a number", i+1, c.Kind)
+			continue
+		}
+		if c.Kind == "discount" {
+			amt = new(big.Rat).Neg(new(big.Rat).Abs(amt))
+		}
+		expected.Add(expected, amt)
+	}
+	if v := d.Header["invoice_total"]; v.Presence != "missing" && chargesOK {
+		if total, _, ok := ParseAmount(v.String()); !ok {
+			add("total", Blocking, "header.invoice_total", "invoice total is not a number")
+		} else if total.Cmp(expected) != 0 {
+			add("total", Blocking, "header.invoice_total", "lines and charges come to %s, invoice total is %s", fmtRat(expected), fmtRat(total))
+		} else {
+			add("total", Passed, "", "lines and charges reconcile to the invoice total (%s)", fmtRat(total))
+		}
+	}
+	return out
+}
+
+// HasBlocking reports whether any check blocks approval.
+func HasBlocking(cs []Check) bool {
+	for _, c := range cs {
+		if c.Severity == Blocking {
+			return true
+		}
+	}
+	return false
+}

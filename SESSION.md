@@ -3,7 +3,53 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-16** (v1.3 live in production after `up`; PR #26 merged: Go 1.26.12, guideline link on `/skus`, ACC gate removed; ADRs 0003/0005/0008 amended; GS1 waiting on the 3PL).
+**Last updated: 2026-12-18** (cost intelligence: shop_docs ADR-0020 accepted; M2 financial documents + extraction built, PR open; not deployed).
+
+## Cost intelligence (ADR-0020 accepted 2026-12-17; M2 built 2026-12-18)
+- **Proposal and decision:** shop_docs PR #28 (merged) — `docs/cost-intelligence/`
+  and ADR-0020. Owner decisions:
+  - B5: costs visible to finance roles only;
+  - B10: documents kept for at least 2 years (Object Lock, governance mode, no
+    automatic deletion);
+  - B14: Claude on Bedrock;
+  - B16: browser upload only.
+
+  B1–B4, B6–B9, B11–B13 and B15 remain open and block later milestones.
+- **M2 (this repo, ADR 0009):**
+  - document upload (S3, content-addressed, deduplicated by SHA-256);
+  - extraction worker `cmd/extract`: Claude on Bedrock via the Anthropic Go SDK
+    Bedrock client, schema-constrained, decoded strictly again;
+  - retries, operator retry, manual entry;
+  - review page with deterministic checks and append-only corrections;
+  - new roles `finance_viewer` and `cost_reviewer`; viewers no longer see costs;
+  - migration 0004; feature flag `FINANCE_ENABLED`.
+
+  No financial records yet (M3).
+- **`make verify` (2026-12-18): PASS**, 15 test packages. The first full run stopped only
+  on gofmt of one test file.
+  - Bugs found while testing: multipart uploads failed the CSRF check, because
+    `ParseForm` leaves `PostForm` set without reading a multipart body. Fixed: uploads
+    are parsed explicitly, and an oversize upload returns 413.
+  - `TestBrowser_CatalogBrowseAndDetail` now signs in as `finance_viewer` (B5).
+  - CI lint (gosec) found a real gap: multipart parsing was bounded only on the
+    upload route. Every POST is now limited (1 MB for forms), and multipart is parsed
+    only on upload routes (`TestForms_BodiesBounded`). The other four findings are
+    annotated false positives: the sandboxed attachment, and redirects to integer-ID
+    paths.
+  - `make verify` rerun after the fix: PASS.
+- **Not verified:** the live model (Bedrock access not enabled yet); field accuracy on
+  real documents (to check privately, outside Git); golangci-lint and govulncheck
+  locally (not installed; CI runs them).
+- **Hand-offs before deploying M2** (prepared as PRs; the owner applies or merges):
+  - S3 bucket with Object Lock, plus IAM (S3 put/get; Bedrock invoke) on
+    `eks-prod-shop-product-portfolio`;
+  - Bedrock model access;
+  - `eks-lifecycle` retain entry;
+  - `extract` Deployment and environment variables in `eks-prod-gitops`;
+  - Keycloak roles and group mappings in `shop_keycloak`.
+- **Two samples the owner supplied** were read locally only and are not in any repo.
+  The synthetic fixtures (`internal/extraction/extractiontest`) reproduce their
+  patterns.
 
 ## Open items (2026-12-16)
 - **GS1 at unit level:** undecided. The owner asked the 3PL and is waiting for an answer.

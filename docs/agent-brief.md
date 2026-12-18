@@ -7,7 +7,7 @@ and the owner performs production actions.
 
 ## 1. Start here (in order)
 1. [`SESSION.md`](../SESSION.md) — current state, last verification result, open work.
-2. [`docs/adr/`](adr/README.md) — this service's decisions (0001–0007).
+2. [`docs/adr/`](adr/README.md) — this service's decisions (0001–0009).
 3. shop_docs: [`docs/agent-topology.md`](https://github.com/hegarty/shop_docs/blob/main/docs/agent-topology.md)
    (who owns what across the platform), ADR-0017 (this service), ADR-0018 (SKU guideline),
    and its `SESSION.md`.
@@ -18,6 +18,7 @@ and the owner performs production actions.
 | Kind | Data | Where |
 |---|---|---|
 | Authoritative | SKU reservations, suppliers, supplier ↔ inventory item links, audit events | `product_portfolio.sku_reservations`, `suppliers`, `supplier_inventory_items`, `audit_events` |
+| Authoritative (ADR 0009) | Financial source documents (bytes in S3 `DOCUMENTS_BUCKET`), extraction jobs, untrusted extraction drafts, reviewer corrections | `documents`, `document_jobs`, `document_extractions`, `extraction_edits` |
 | Authoritative (interim) | Inventory observations (until shop_ingestor ADR-0016 lands) | `inventory_observations` |
 | Projection of Shopify | products, variants, inventory items, locations, prices, unit costs, SKU history | `catalog_*` |
 | Projection of a BOM feed | kit components (none in production yet) | `kit_components` |
@@ -39,6 +40,9 @@ create products in Shopify. **This service never writes to Shopify.**
 |---|---|---|
 | Operator workflow 1 — `POST /skus` (role `sku_reserver`/`admin`; in single-operator mode the one operator holds every role) | `sku_reservations`, `audit_events` | route table + `TestRoutes_*` |
 | Operator workflow 2 — `POST /suppliers`, `POST /suppliers/{id}/items` (role `supplier_editor`/`admin`) | `suppliers`, `supplier_inventory_items`, `audit_events` | same |
+| Operator workflow 3 — `POST /documents`, `POST /documents/{id}/retry` (role `cost_reviewer`/`admin`) | `documents`, `document_jobs`, `audit_events` (+ S3 object) | same; ADR 0009 |
+| Operator workflow 4 — `POST /documents/{id}/manual`, `POST /documents/{id}/corrections` (role `cost_reviewer`/`admin`) | `document_extractions` (manual draft), `extraction_edits`, `audit_events` | same; ADR 0009 |
+| Extraction worker (`cmd/extract`, Deployment) | `document_jobs`, `document_extractions`, audit; reads S3; calls Claude on Bedrock | internal only, not reachable from HTTP |
 | Catalog sync (`cmd/sync`, CronJob) | catalog projection, observations, kit components, sync runs; reservation status (reconciliation) + audit | internal only, not reachable from HTTP |
 | Migrations (`cmd/migrate`, init container) | schema | advisory lock |
 | Everything else (all GETs, `POST /skus/preview`, login/logout) | nothing | `TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables` |

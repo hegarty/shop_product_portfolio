@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/harness"
 	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
@@ -23,13 +24,25 @@ import (
 func TestMain(m *testing.M) { os.Exit(testenv.Main(m)) }
 
 // AllowedOperatorWrites is the complete operator-facing mutation surface:
-// workflow 1 (reserve a SKU) and workflow 2 (create a supplier, attach
-// inventory items). Changing this list changes the service's scope — it
-// needs an ADR and an update to docs/acceptance-matrix.md.
+// workflow 1 (reserve a SKU), workflow 2 (create a supplier, attach
+// inventory items), and the M2 financial-document workflows of ADR 0009
+// (upload/retry a document; review: manual entry and corrections — drafts
+// only, no financial record). Changing this list changes the service's
+// scope — it needs an ADR and an update to docs/acceptance-matrix.md.
 var AllowedOperatorWrites = map[string]string{
-	"POST /skus":                 "reserve-sku",
-	"POST /suppliers":            "supplier",
-	"POST /suppliers/{id}/items": "supplier",
+	"POST /skus":                       "reserve-sku",
+	"POST /suppliers":                  "supplier",
+	"POST /suppliers/{id}/items":       "supplier",
+	"POST /documents":                  "document-upload",
+	"POST /documents/{id}/retry":       "document-upload",
+	"POST /documents/{id}/manual":      "document-review",
+	"POST /documents/{id}/corrections": "document-review",
+}
+
+// writePerms is the permission each workflow's routes require.
+var writePerms = map[string]auth.Permission{
+	"reserve-sku": auth.SKUReserve, "supplier": auth.SupplierWrite,
+	"document-upload": auth.DocumentUpload, "document-review": auth.CostReview,
 }
 
 // Tables each operator workflow may write. Everything else (the catalog
@@ -37,20 +50,24 @@ var AllowedOperatorWrites = map[string]string{
 var workflowTables = map[string][]string{
 	"reserve-sku": {"sku_reservations", "audit_events"},
 	"supplier":    {"suppliers", "supplier_inventory_items", "audit_events"},
+	// The worker (not a route) writes document_extractions on success.
+	"document-upload": {"documents", "document_jobs", "audit_events"},
+	"document-review": {"document_extractions", "extraction_edits", "audit_events"},
 }
 
 var allTables = []string{"sync_runs", "catalog_locations", "catalog_products", "catalog_inventory_items", "catalog_variants",
-	"catalog_sku_history", "kit_components", "inventory_observations", "audit_events", "sku_reservations", "suppliers", "supplier_inventory_items"}
+	"catalog_sku_history", "kit_components", "inventory_observations", "audit_events", "sku_reservations", "suppliers", "supplier_inventory_items",
+	"documents", "document_jobs", "document_extractions", "extraction_edits"}
 
 func TestRoutes_MutationSurface(t *testing.T) {
 	got := map[string]string{}
-	for _, rt := range (&web.Server{}).Routes() {
+	for _, rt := range (&web.Server{FinanceEnabled: true}).Routes() {
 		key := rt.Method + " " + rt.Pattern
 		switch {
 		case rt.Write == web.WriteOperator:
 			got[key] = rt.Workflow
-			if rt.Perm != auth.SKUReserve && rt.Perm != auth.SupplierWrite {
-				t.Errorf("%s writes operator data but requires only %q", key, rt.Perm)
+			if want := writePerms[rt.Workflow]; rt.Perm != want {
+				t.Errorf("%s (workflow %s) requires %q, want %q", key, rt.Workflow, rt.Perm, want)
 			}
 		case rt.Method != "GET" && rt.Write == web.ReadOnly && key != "POST /skus/preview":
 			t.Errorf("%s is not GET but is not declared as a write", key)
@@ -61,6 +78,12 @@ func TestRoutes_MutationSurface(t *testing.T) {
 	}
 	if fmt.Sprint(sorted(got)) != fmt.Sprint(sorted(AllowedOperatorWrites)) {
 		t.Fatalf("operator write surface = %v, want exactly %v", got, AllowedOperatorWrites)
+	}
+	// With the feature off, no financial route exists at all.
+	for _, rt := range (&web.Server{}).Routes() {
+		if strings.HasPrefix(rt.Pattern, "/documents") {
+			t.Errorf("%s %s served with FINANCE_ENABLED off", rt.Method, rt.Pattern)
+		}
 	}
 }
 
@@ -105,12 +128,18 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 	_ = res.Body.Close()
 	res = admin.Post(t, "/skus", url.Values{"category": {"BRK"}, "models": {"UB"}, "item": {"RTR"}, "attributes": {"220"}, "idempotency_key": {"seed"}})
 	_ = res.Body.Close()
+	fx := extractiontest.RoundedPricesDDP()
+	e.Model.Script(fx.Bytes, fx.Draft)
+	res = admin.Upload(t, "seed.pdf", fx.Bytes, "invoice", "seed")
+	_ = res.Body.Close()
+	e.Drain()
 
 	before := counts(t, e)
 	itemNum := strings.TrimPrefix(fixtures.ItemBracket, "gid://shopify/InventoryItem/")
 	prodNum := strings.TrimPrefix(fixtures.ProdKit, "gid://shopify/Product/")
 	for _, p := range []string{"/", "/healthz", "/readyz", "/static/app.css", "/login", "/catalog", "/catalog?page=2", "/catalog/products/" + prodNum,
-		"/inventory-items/" + itemNum, "/skus", "/skus/new", "/skus/1", "/suppliers", "/suppliers/new", "/suppliers/1", "/suppliers/1?page=2"} {
+		"/inventory-items/" + itemNum, "/skus", "/skus/new", "/skus/1", "/suppliers", "/suppliers/new", "/suppliers/1", "/suppliers/1?page=2",
+		"/documents", "/documents/new", "/documents/1", "/documents/1/file", "/documents/1?path=lines[0].color"} {
 		if code, _ := get(t, admin, p); code >= 400 {
 			t.Errorf("GET %s: %d", p, code)
 		}
@@ -153,6 +182,26 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 	})
 	check("supplier", func() {
 		r := admin.Post(t, "/suppliers/1/items", url.Values{"item": {itemNum}})
+		_ = r.Body.Close()
+	})
+	check("document-upload", func() {
+		r := admin.Upload(t, "p.pdf", extractiontest.ProformaSets().Bytes, "proforma", "k4")
+		_ = r.Body.Close()
+	})
+	check("document-review", func() {
+		r := admin.Post(t, "/documents/1/corrections", url.Values{"extraction_id": {"1"}, "path": {"lines[0].color"}, "value": {"Black"}, "reason": {"checked"}})
+		_ = r.Body.Close()
+	})
+	// Fail the second document's extraction (unscripted), then retry and
+	// start manual entry.
+	e.Drain()
+	check("document-upload", func() {
+		r := admin.Post(t, "/documents/2/retry", url.Values{})
+		_ = r.Body.Close()
+	})
+	e.Drain()
+	check("document-review", func() {
+		r := admin.Post(t, "/documents/2/manual", url.Values{})
 		_ = r.Body.Close()
 	})
 

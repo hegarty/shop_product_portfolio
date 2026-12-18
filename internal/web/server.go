@@ -1,14 +1,15 @@
 // Package web is Product Portfolio's operator UI: server-rendered HTML, no
 // client framework. Every route is declared in Routes() with the permission
 // it needs and whether it writes operator data; the acceptance suite checks
-// that table against the allowed mutation surface (exactly two write
-// workflows).
+// that table against the allowed mutation surface (AllowedOperatorWrites in
+// surface_test.go; each workflow is added by ADR).
 package web
 
 import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/dbx"
+	"github.com/hegarty/shop_product_portfolio/internal/documents"
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
@@ -53,6 +55,10 @@ type Server struct {
 	// OIDC is set in AUTH_MODE=oidc (ADR 0008): sign-in through the platform
 	// identity provider; Auth is then auth.NewExternal(OIDC).
 	OIDC *oidcauth.Client
+	// FinanceEnabled serves the financial-document routes (FINANCE_ENABLED,
+	// docs/adr/0009); Documents must then be set.
+	FinanceEnabled bool
+	Documents      *documents.Store
 
 	pages map[string]*template.Template
 }
@@ -64,7 +70,7 @@ type Write string
 const (
 	ReadOnly      Write = ""
 	WriteSession  Write = "session"  // sign in/out: changes only the cookie
-	WriteOperator Write = "operator" // one of the two operator write workflows
+	WriteOperator Write = "operator" // one of the operator write workflows (AllowedOperatorWrites)
 )
 
 // Route is one HTTP endpoint.
@@ -74,6 +80,7 @@ type Route struct {
 	Perm            auth.Permission
 	Write           Write
 	Workflow        string // for WriteOperator routes: which workflow
+	MaxBody         int64  // request body limit (uploads); default net/http's
 	handle          func(w http.ResponseWriter, r *http.Request, s *auth.Session)
 }
 
@@ -103,7 +110,7 @@ func (s *Server) Routes() []Route {
 			Route{Method: "POST", Pattern: "/logout", Perm: auth.CatalogRead, Write: WriteSession, handle: s.logout},
 		)
 	}
-	return append(routes, []Route{
+	return append(append(routes, []Route{
 		{Method: "GET", Pattern: "/{$}", Perm: auth.CatalogRead, handle: s.home},
 		{Method: "GET", Pattern: "/catalog", Perm: auth.CatalogRead, handle: s.catalogList},
 		{Method: "GET", Pattern: "/catalog/products/{id}", Perm: auth.CatalogRead, handle: s.productDetail},
@@ -118,7 +125,7 @@ func (s *Server) Routes() []Route {
 		{Method: "POST", Pattern: "/suppliers", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierCreate},
 		{Method: "GET", Pattern: "/suppliers/{id}", Perm: auth.CatalogRead, handle: s.supplierDetail},
 		{Method: "POST", Pattern: "/suppliers/{id}/items", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierAttach},
-	}...)
+	}...), s.documentRoutes()...)
 }
 
 // Handler builds the HTTP handler.
@@ -188,7 +195,26 @@ func (s *Server) wrap(rt Route) http.Handler {
 			return
 		}
 		if r.Method == http.MethodPost {
-			if err := r.ParseForm(); err != nil || !sess.ValidCSRF(r.PostFormValue("csrf")) {
+			// Every POST body is bounded: 1 MB for forms, MaxBody for
+			// upload routes. Only upload routes accept multipart; ParseForm
+			// leaves a multipart body unread (and PostForm set), so uploads
+			// are parsed explicitly.
+			limit := int64(1 << 20)
+			if rt.MaxBody > 0 {
+				limit = rt.MaxBody
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			var err error
+			if rt.MaxBody > 0 && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				err = r.ParseMultipartForm(32 << 20) //nolint:gosec // G120: the body is bounded by MaxBytesReader above
+			} else {
+				err = r.ParseForm()
+			}
+			if tooBig := (*http.MaxBytesError)(nil); errors.As(err, &tooBig) {
+				s.fail(w, r, &sess, http.StatusRequestEntityTooLarge, fmt.Sprintf("The upload is larger than %d MB.", tooBig.Limit>>20))
+				return
+			}
+			if err != nil || !sess.ValidCSRF(r.PostFormValue("csrf")) {
 				s.fail(w, r, &sess, http.StatusForbidden, "This form has expired. Reload the page and try again.")
 				return
 			}
