@@ -1,7 +1,8 @@
 # 0009: Financial documents and extraction drafts (cost intelligence M2)
 
-**Status:** Accepted 2026-12-18. Implements milestone M2 of shop_docs ADR-0020
-(accepted 2026-12-17) and its proposal in `shop_docs/docs/cost-intelligence/`.
+**Status:** Accepted 2026-12-18; amended 2026-12-18 (extraction model: Amazon Nova 2
+Lite, see "Amendment"). Implements milestone M2 of shop_docs ADR-0020 (accepted
+2026-12-17) and its proposal in `shop_docs/docs/cost-intelligence/`.
 
 ## Context
 ADR-0020 places cost intelligence in this service. M2 covers uploading supplier
@@ -49,27 +50,39 @@ and `document_extractions`, plus audit rows as `system:extract-worker`.
 ### Upload rules
 - The type is sniffed from the leading bytes: PDF, JPEG, PNG or WEBP. HEIC is refused
   with guidance.
-- The size limit is 20 MB. The model API takes 32 MB per request and the file travels
-  base64-encoded, so 20 MB leaves room.
+- The size limit is 15 MB. The file travels base64-encoded; on Bedrock Converse a 10 MB
+  PDF was accepted and a 19 MB one rejected (live check, 2026-12-18).
 - Browser upload only (owner decision B16).
 
 ### Extraction
-- Claude on Amazon Bedrock (owner decision B14), called through the Anthropic Go
-  SDK's Bedrock client, with the pod's IAM role.
-  - Model `EXTRACTION_MODEL`, default `anthropic.claude-opus-5-5`; effort
-    `EXTRACTION_EFFORT`, default `medium`.
-  - No tools are offered; the output is constrained to the schema built from
-    `internal/extraction` field lists.
-- The output is decoded strictly a second time in Go: unknown or missing fields and
-  out-of-range enums are rejected.
-- Drafts store `model_id`, `prompt_version`, `schema_version` and token counts.
+- Amazon Bedrock (owner decision B14), model **Amazon Nova 2 Lite** (owner decision
+  2026-12-18, see "Amendment"), through the Bedrock **Converse API** with the pod's IAM
+  role.
+  - `EXTRACTION_MODEL` is a model or inference profile ID; the default is
+    `us.amazon.nova-2-lite-v1:0`, the US cross-region profile. Nova 2 Lite has no
+    in-region endpoint in us-east-1, so requests may run in us-east-1, us-east-2 or
+    us-west-2.
+  - Nova 2 Lite has no schema-constrained output. The draft comes back as the input of
+    one forced tool call, `record_extraction`. The worker never executes it; it only
+    reads the input.
+  - Bedrock compiles each tool schema into a grammar, and the full draft schema is over
+    the grammar's limit. So the document is sent once per section group, concurrently:
+    document and supplier; header; lines, charges and notes. The results are merged.
+  - The tool schema has `$ref` references inlined and no nullable types; `""` and `0`
+    stand for "not printed" and are mapped back to null.
+- The merged output is decoded strictly in Go. Unknown or missing fields and
+  out-of-range enums are rejected. With no constrained decoding on the model side, this
+  is the only shape guarantee.
+- Drafts store `model_id`, `prompt_version` (`prompt-v2`), `schema_version`, and token
+  counts summed across the section calls.
 - Bank and payment details are not in the schema.
 
 ### Failures
 - **Retried automatically** with backoff (1, 2, 4 minutes; 3 attempts): schema-invalid
-  output, throttling, server errors, timeouts, and authorisation errors (so enabling
-  model access later heals queued jobs).
-- **Not retried automatically:** a refusal, `max_tokens`, or another 4xx error.
+  output, a missing tool call, `malformed_tool_use`, throttling, server errors, timeouts,
+  and authorisation errors (so fixing IAM or model access later heals queued jobs).
+- **Not retried automatically:** content filtering, `max_tokens`, or a request the API
+  rejects (`ValidationException`, for example a file over its size limit).
 - A failed job waits for an operator, who can retry it or start manual entry (an empty
   draft keyed by hand).
 - A job whose worker died is reclaimed when its lease expires.
@@ -120,8 +133,8 @@ Per-value evidence stays inside the stored draft JSON, not in a separate
 - **Infrastructure hand-offs** (owner applies):
   - the S3 bucket with Object Lock;
   - IAM on the service's Pod Identity role: S3 `PutObject`/`GetObject` on the bucket,
-    and Bedrock invoke on the approved model;
-  - Bedrock model access for Claude Opus 5.5;
+    and `bedrock:InvokeModel` on the approved inference profile and its foundation
+    models;
   - an `eks-lifecycle` retain entry for the bucket;
   - the `extract` Deployment and environment variables in `eks-prod-gitops`;
   - Keycloak client roles and group mappings in `shop_keycloak`.
@@ -132,3 +145,38 @@ Per-value evidence stays inside the stored draft JSON, not in a separate
   observed document patterns.
 - Field accuracy on real documents must be checked once Bedrock access is enabled, on
   documents kept outside the repository.
+
+## Amendment 2026-12-18: Amazon Nova 2 Lite instead of Claude
+**Decision.** The owner chose Amazon Nova 2 Lite over Claude Opus 5.5 for invoice
+parsing. Bedrock is unchanged (B14). The client moved from the Anthropic SDK's Bedrock
+Mantle client to Bedrock's model-agnostic Converse API, so changing the model is now a
+configuration change.
+
+**What the live checks found (2026-12-18, synthetic documents only):**
+- Nova 2 Lite is the only Nova 2 model in the account that reads documents. Model access
+  was already enabled.
+- Bedrock reports Nova 2 Lite's inputs as text, image and video only, but Converse
+  accepted PDF document blocks.
+- The full schema as one tool failed with `malformed_tool_use` and 0 tokens. Section
+  groups work.
+- On a synthetic proforma with rounded unit prices, freight, a discount, a deposit and
+  a planted instruction, the draft passed strict decode and every check. Speed: about
+  9 s, 11k input and 3k output tokens across three calls.
+  - Nova did not note a deliberate colour and SKU conflict.
+  - Nova did not act on the planted instruction, but its one note mixed that text up
+    with the deposit line.
+- Size: 10 MB accepted, 19 MB rejected. The upload limit is now 15 MB.
+
+**Consequences:**
+- IAM moves from `bedrock-mantle:CreateInference` to `bedrock:InvokeModel` on
+  `inference-profile/us.amazon.nova-2-lite-v1:0` and its foundation model in us-east-1,
+  us-east-2 and us-west-2.
+- The worker's egress moves from `bedrock-mantle.us-east-1.api.aws` to
+  `bedrock-runtime.us-east-1.amazonaws.com`.
+- `EXTRACTION_EFFORT` is removed.
+- Accuracy on real supplier documents is unmeasured. Run
+  `go test -tags bedrocklive -run TestLive_Extract` on real documents kept outside the
+  repository before relying on drafts. Expect more review corrections than the
+  proposal assumed for Claude.
+- The model's earliest end-of-life date listed by AWS ("no sooner than 2026-12-02") has
+  passed, and no end-of-life date is set. Watch for a deprecation notice.

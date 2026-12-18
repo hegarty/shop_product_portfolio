@@ -42,7 +42,7 @@ create products in Shopify. **This service never writes to Shopify.**
 | Operator workflow 2 — `POST /suppliers`, `POST /suppliers/{id}/items` (role `supplier_editor`/`admin`) | `suppliers`, `supplier_inventory_items`, `audit_events` | same |
 | Operator workflow 3 — `POST /documents`, `POST /documents/{id}/retry` (role `cost_reviewer`/`admin`) | `documents`, `document_jobs`, `audit_events` (+ S3 object) | same; ADR 0009 |
 | Operator workflow 4 — `POST /documents/{id}/manual`, `POST /documents/{id}/corrections` (role `cost_reviewer`/`admin`) | `document_extractions` (manual draft), `extraction_edits`, `audit_events` | same; ADR 0009 |
-| Extraction worker (`cmd/extract`, Deployment) | `document_jobs`, `document_extractions`, audit; reads S3; calls Claude on Bedrock | internal only, not reachable from HTTP |
+| Extraction worker (`cmd/extract`, Deployment) | `document_jobs`, `document_extractions`, audit; reads S3; calls Amazon Nova 2 Lite on Bedrock (Converse) | internal only, not reachable from HTTP |
 | Catalog sync (`cmd/sync`, CronJob) | catalog projection, observations, kit components, sync runs; reservation status (reconciliation) + audit | internal only, not reachable from HTTP |
 | Migrations (`cmd/migrate`, init container) | schema | advisory lock |
 | Everything else (all GETs, `POST /skus/preview`, login/logout) | nothing | `TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables` |

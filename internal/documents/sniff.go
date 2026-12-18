@@ -15,9 +15,10 @@ import (
 )
 
 // MaxBytes is the largest accepted upload. The extraction request carries
-// the file base64-encoded (4/3 larger) and the model API accepts 32 MB per
-// request, so 20 MB leaves room for the prompt and schema.
-const MaxBytes = 20 << 20
+// the file base64-encoded (4/3 larger). Live check on Bedrock Converse with
+// Nova 2 Lite (2026-12-18): a 10 MB PDF was accepted and a 19 MB one was
+// rejected as malformed, so 15 MB keeps a margin.
+const MaxBytes = 15 << 20
 
 // Media types accepted: what the model reads directly.
 const (

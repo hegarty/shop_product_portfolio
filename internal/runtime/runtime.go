@@ -54,11 +54,12 @@ type Config struct {
 	SyncIntervalMinutes int
 	// Financial documents (docs/adr/0009). FinanceEnabled serves the
 	// document routes; DocumentsBucket is the S3 bucket (ADR-0020).
-	FinanceEnabled   bool
-	DocumentsBucket  string
-	AWSRegion        string
-	ExtractionModel  string
-	ExtractionEffort string
+	FinanceEnabled  bool
+	DocumentsBucket string
+	AWSRegion       string
+	// ExtractionModel is a Bedrock model or inference profile ID, called
+	// through the Converse API (ADR 0009 amendment 2026-12-18).
+	ExtractionModel string
 	// Local-development overrides (used only when the secret IDs are empty).
 	localDB dbx.Config
 }
@@ -86,8 +87,7 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		FinanceEnabled:      os.Getenv("FINANCE_ENABLED") == "true",
 		DocumentsBucket:     l.StringDefault("DOCUMENTS_BUCKET", ""),
 		AWSRegion:           l.StringDefault("AWS_REGION", ""),
-		ExtractionModel:     l.StringDefault("EXTRACTION_MODEL", "anthropic.claude-opus-5-5"),
-		ExtractionEffort:    l.StringDefault("EXTRACTION_EFFORT", "medium"),
+		ExtractionModel:     l.StringDefault("EXTRACTION_MODEL", "us.amazon.nova-2-lite-v1:0"),
 	}
 	if needShopify {
 		c.ShopDomain = l.String("SHOPIFY_SHOP_DOMAIN")
@@ -113,11 +113,6 @@ func Load(needShopify, needOperators bool) (Config, error) {
 	var errs []string
 	if c.FinanceEnabled && c.DocumentsBucket == "" {
 		errs = append(errs, "DOCUMENTS_BUCKET is required when FINANCE_ENABLED=true")
-	}
-	switch c.ExtractionEffort {
-	case "low", "medium", "high", "xhigh", "max":
-	default:
-		errs = append(errs, fmt.Sprintf("EXTRACTION_EFFORT must be low, medium, high, xhigh or max, not %q", c.ExtractionEffort))
 	}
 	if needShopify && c.ShopifySecretID == "" && os.Getenv("SHOPIFY_CREDENTIALS_JSON") == "" {
 		errs = append(errs, "SHOPIFY_CREDENTIALS_SECRET_ID is required")
