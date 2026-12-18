@@ -40,13 +40,38 @@ every session that changes state. Public repo: no store data, no secrets.
 - **Not verified:** the live model (Bedrock access not enabled yet); field accuracy on
   real documents (to check privately, outside Git); golangci-lint and govulncheck
   locally (not installed; CI runs them).
-- **Hand-offs before deploying M2** (prepared as PRs; the owner applies or merges):
-  - S3 bucket with Object Lock, plus IAM (S3 put/get; Bedrock invoke) on
-    `eks-prod-shop-product-portfolio`;
-  - Bedrock model access;
-  - `eks-lifecycle` retain entry;
-  - `extract` Deployment and environment variables in `eks-prod-gitops`;
-  - Keycloak roles and group mappings in `shop_keycloak`.
+- **Merged as #27 (2026-12-18).** The first `ci` run on main failed only because CI
+  could not download the embedded-Postgres binary ("no version found matching 16.9.0").
+  A rerun passed, and the release job pushed `v20261218-ab9248a32ab7`
+  (`sha256:5cc2dba8…d939a9`).
+- **Deployed 2026-12-18.** The owner asked me to merge and apply; I did it with the
+  owner's SSO session.
+  - **shop_keycloak#6** (finance roles and groups). Its smoke test needed the two new
+    groups added to the expected list. Staging went first (eks-prod-gitops#17), then
+    production (#18). Staging `make verify-postdeploy`: 22 of 22 passed, run locally,
+    because the CI run got 403 from the edge allow-list, which excludes GitHub runners.
+  - **eks-lifecycle#28** merged.
+  - **eks-prod#47:** `s3/financial_documents` applied (7 resources). Object Lock
+    confirmed: governance mode, 730 days. Then `pod_identity/product_portfolio`. The
+    policy was replaced, not updated, because its description changed; the role was
+    without a policy for a few seconds.
+  - **eks-prod-gitops#16:** web and `shop-product-portfolio-extract` are running
+    `ab9248a32ab7`, with schema at version 4. `/healthz` and `/readyz` return 200;
+    `/documents` redirects to sign-in.
+- **Still open:**
+  - **Bedrock model access:** the owner is enabling it. Then upload one real document
+    (kept out of Git). That first call also confirms the `bedrock-mantle:Model` IAM
+    condition; if it gets 403, CloudTrail shows the value.
+  - **Group membership:** nobody is in `devmoto-finance-viewers` or
+    `devmoto-cost-reviewers` yet. Operators who should see costs need adding in the
+    console. Admins are unaffected.
+  - **Startup race:** the worker polled one second before the migration finished and
+    logged `document_jobs does not exist` once, then recovered. Small fix: have it wait
+    for the schema version, as `/readyz` does.
+  - **Keycloak CI post-deploy:** `postdeploy-staging.yml` can't pass while the edge
+    allow-list excludes GitHub runners. Either allow the runner IP ranges or document a
+    local run as the gate.
+
 - **Two samples the owner supplied** were read locally only and are not in any repo.
   The synthetic fixtures (`internal/extraction/extractiontest`) reproduce their
   patterns.
@@ -54,8 +79,10 @@ every session that changes state. Public repo: no store data, no secrets.
 ## Open items (2026-12-16)
 - **GS1 at unit level:** undecided. The owner asked the 3PL and is waiting for an answer.
   Nothing is implemented for it (ADR 0005 amendment).
-- **Promote PR #26's image:** after the release job, prepare the eks-prod-gitops
-  promotion PR for the owner.
+- **Promote PR #26's image:** done with M2 (eks-prod-gitops#16, 2026-12-18).
+- **CLAUDE.md** still says "Exactly two operator write workflows". ADR 0009 added two,
+  so there are four. Suggested wording for the owner: "only the workflows in
+  `AllowedOperatorWrites`; adding one needs an ADR and test changes".
 - **Live checks still to do:**
   - logout round trip;
   - `make verify-postdeploy`;
