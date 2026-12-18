@@ -94,7 +94,7 @@ func (s *Server) documentUpload(w http.ResponseWriter, r *http.Request, sess *au
 	if !created {
 		q = "?duplicate=1"
 	}
-	http.Redirect(w, r, fmt.Sprintf("/documents/%d%s", d.ID, q), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/documents/%d%s", d.ID, q), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
 }
 
 // reviewLine is one line of the effective draft for display.
@@ -188,7 +188,7 @@ func (s *Server) documentFile(w http.ResponseWriter, r *http.Request, sess *auth
 	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.OriginalFilename}))
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	h.Set("Content-Length", strconv.Itoa(len(b)))
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) //nolint:gosec // G705: the original is served as a sandboxed attachment (CSP sandbox, nosniff), never rendered in this origin
 }
 
 func (s *Server) documentRetry(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -205,7 +205,7 @@ func (s *Server) documentRetry(w http.ResponseWriter, r *http.Request, sess *aut
 	case err != nil:
 		s.internal(w, r, sess, err)
 	default:
-		http.Redirect(w, r, fmt.Sprintf("/documents/%d", id), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("/documents/%d", id), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
 	}
 }
 
@@ -224,7 +224,7 @@ func (s *Server) documentManual(w http.ResponseWriter, r *http.Request, sess *au
 	case err != nil:
 		s.internal(w, r, sess, err)
 	default:
-		http.Redirect(w, r, fmt.Sprintf("/documents/%d", id), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("/documents/%d", id), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
 	}
 }
 
@@ -235,7 +235,7 @@ func (s *Server) documentCorrect(w http.ResponseWriter, r *http.Request, sess *a
 		return
 	}
 	back := func(msg string) {
-		http.Redirect(w, r, fmt.Sprintf("/documents/%d?error=%s#correct", id, url.QueryEscape(msg)), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("/documents/%d?error=%s#correct", id, url.QueryEscape(msg)), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
 	}
 	xid, err := strconv.ParseInt(r.PostFormValue("extraction_id"), 10, 64)
 	if err != nil {
@@ -299,6 +299,6 @@ func (s *Server) documentCorrect(w http.ResponseWriter, r *http.Request, sess *a
 	case err != nil:
 		s.internal(w, r, sess, err)
 	default:
-		http.Redirect(w, r, fmt.Sprintf("/documents/%d?saved=1#correct", id), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("/documents/%d?saved=1#correct", id), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
 	}
 }

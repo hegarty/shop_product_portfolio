@@ -31,6 +31,12 @@ every session that changes state. Public repo: no store data, no secrets.
     `ParseForm` leaves `PostForm` set without reading a multipart body. Fixed: uploads
     are parsed explicitly, and an oversize upload returns 413.
   - `TestBrowser_CatalogBrowseAndDetail` now signs in as `finance_viewer` (B5).
+  - CI lint (gosec) found a real gap: multipart parsing was bounded only on the
+    upload route. Every POST is now limited (1 MB for forms), and multipart is parsed
+    only on upload routes (`TestForms_BodiesBounded`). The other four findings are
+    annotated false positives: the sandboxed attachment, and redirects to integer-ID
+    paths.
+  - `make verify` rerun after the fix: PASS.
 - **Not verified:** the live model (Bedrock access not enabled yet); field accuracy on
   real documents (to check privately, outside Git); golangci-lint and govulncheck
   locally (not installed; CI runs them).

@@ -194,15 +194,19 @@ func (s *Server) wrap(rt Route) http.Handler {
 			s.fail(w, r, &sess, http.StatusForbidden, "Your role does not allow this action.")
 			return
 		}
-		if rt.MaxBody > 0 {
-			r.Body = http.MaxBytesReader(w, r.Body, rt.MaxBody)
-		}
 		if r.Method == http.MethodPost {
-			// ParseForm leaves a multipart body unread (and PostForm set),
-			// so uploads are parsed explicitly; MaxBody bounds them.
+			// Every POST body is bounded: 1 MB for forms, MaxBody for
+			// upload routes. Only upload routes accept multipart; ParseForm
+			// leaves a multipart body unread (and PostForm set), so uploads
+			// are parsed explicitly.
+			limit := int64(1 << 20)
+			if rt.MaxBody > 0 {
+				limit = rt.MaxBody
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			var err error
-			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-				err = r.ParseMultipartForm(32 << 20)
+			if rt.MaxBody > 0 && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				err = r.ParseMultipartForm(32 << 20) //nolint:gosec // G120: the body is bounded by MaxBytesReader above
 			} else {
 				err = r.ParseForm()
 			}

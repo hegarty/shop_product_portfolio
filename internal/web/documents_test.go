@@ -183,3 +183,28 @@ func TestDocuments_InjectionStaysADraft(t *testing.T) {
 		t.Error("draft content rendered unescaped")
 	}
 }
+
+// TestForms_BodiesBounded: every POST body is bounded (1 MB for forms),
+// and only upload routes parse multipart, so an oversized or multipart body
+// sent to an ordinary form route is refused without being parsed.
+func TestForms_BodiesBounded(t *testing.T) {
+	e := harness.New(t)
+	app := e.StartApp()
+	ed := app.Login(t, harness.Editor)
+	res := ed.Post(t, "/suppliers", url.Values{"name": {"Big"}, "notes": {strings.Repeat("x", 2<<20)}, "idempotency_key": {"big"}})
+	if _ = body(t, res); res.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("2 MB form: %d, want 413", res.StatusCode)
+	}
+	var buf bytes.Buffer
+	buf.WriteString("--b\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n" + ed.CSRF + "\r\n--b\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nMP\r\n--b--\r\n")
+	res, err := ed.Client.Post(ed.Base+"/suppliers", "multipart/form-data; boundary=b", &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _ = body(t, res); res.StatusCode != http.StatusForbidden {
+		t.Errorf("multipart to a form route: %d, want 403", res.StatusCode)
+	}
+	if n := testenv.Count(t, e.Pool, "suppliers"); n != 0 {
+		t.Errorf("suppliers = %d", n)
+	}
+}
