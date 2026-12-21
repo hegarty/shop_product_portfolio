@@ -1,6 +1,6 @@
 // Command extract is the financial-document extraction worker
 // (docs/adr/0009-financial-documents.md). It claims queued documents,
-// sends each to Claude on Amazon Bedrock and stores the schema-valid draft.
+// sends each to the configured model on Amazon Bedrock (Converse API) and stores the schema-valid draft.
 // It writes only the job queue and draft extractions; it cannot approve
 // anything and has no Shopify credentials.
 package main
@@ -53,11 +53,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	model, err := extraction.NewBedrock(ctx, cfg.AWSRegion, cfg.ExtractionModel, cfg.ExtractionEffort)
+	model, err := extraction.NewBedrock(ctx, cfg.AWSRegion, cfg.ExtractionModel)
 	if err != nil {
 		return err
 	}
-	log.Info("extraction worker started", "model", cfg.ExtractionModel, "effort", cfg.ExtractionEffort, "bucket", cfg.DocumentsBucket, "version", version)
+	log.Info("extraction worker started", "model", cfg.ExtractionModel, "bucket", cfg.DocumentsBucket, "version", version)
 	w := &extraction.Worker{Docs: docs, Model: model, Log: log}
 	return w.Run(ctx, 10*time.Second)
 }

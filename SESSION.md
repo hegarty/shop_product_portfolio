@@ -11,13 +11,15 @@ every session that changes state. Public repo: no store data, no secrets.
   - B5: costs visible to finance roles only;
   - B10: documents kept for at least 2 years (Object Lock, governance mode, no
     automatic deletion);
-  - B14: Claude on Bedrock;
+  - B14: Bedrock. The model was Claude Opus 5.5; on 2026-12-18 the owner switched to Amazon
+    Nova 2 Lite (ADR 0009 amendment);
   - B16: browser upload only.
 
   B1–B4, B6–B9, B11–B13 and B15 remain open and block later milestones.
 - **M2 (this repo, ADR 0009):**
   - document upload (S3, content-addressed, deduplicated by SHA-256);
-  - extraction worker `cmd/extract`: Claude on Bedrock via the Anthropic Go SDK
+  - extraction worker `cmd/extract`: Bedrock via the Anthropic Go SDK (later replaced
+    by Converse and Nova 2 Lite; see below)
     Bedrock client, schema-constrained, decoded strictly again;
   - retries, operator retry, manual entry;
   - review page with deterministic checks and append-only corrections;
@@ -59,9 +61,8 @@ every session that changes state. Public repo: no store data, no secrets.
     `ab9248a32ab7`, with schema at version 4. `/healthz` and `/readyz` return 200;
     `/documents` redirects to sign-in.
 - **Still open:**
-  - **Bedrock model access:** the owner is enabling it. Then upload one real document
-    (kept out of Git). That first call also confirms the `bedrock-mantle:Model` IAM
-    condition; if it gets 403, CloudTrail shows the value.
+  - **First real upload:** superseded by the switch to Nova 2 Lite (see above). Upload
+    one real document (kept out of Git) once that is deployed.
   - **Group membership:** nobody is in `devmoto-finance-viewers` or
     `devmoto-cost-reviewers` yet. Operators who should see costs need adding in the
     console. Admins are unaffected.
@@ -75,6 +76,35 @@ every session that changes state. Public repo: no store data, no secrets.
 - **Two samples the owner supplied** were read locally only and are not in any repo.
   The synthetic fixtures (`internal/extraction/extractiontest`) reproduce their
   patterns.
+
+## Extraction model: Amazon Nova 2 Lite (2026-12-18)
+- **Owner decision:** Nova 2 Lite instead of Claude Opus 5.5. The client is now Bedrock
+  Converse, model-agnostic, so switching models is configuration
+  (`EXTRACTION_MODEL=us.amazon.nova-2-lite-v1:0`). `EXTRACTION_EFFORT` is gone, and the
+  Anthropic SDK dependency is removed.
+- **Live checks** (owner's SSO session; synthetic PDFs only, cost a few cents):
+  - Nova model access was already enabled. PDF document blocks are accepted, though
+    Bedrock lists only text, image and video as inputs.
+  - The full tool schema gives `malformed_tool_use` with 0 tokens, because Bedrock
+    compiles tool schemas into a grammar with a size limit. Splitting into three section
+    calls, run concurrently and merged, works. The tool schema also has `$ref` inlined
+    and no nullable types.
+  - Synthetic proforma: strict decode and every check passed; about 9 s, 11k input and
+    3k output tokens. It missed the planted colour/SKU conflict, and its one note
+    mixed the planted instruction up with the deposit line.
+  - Size: 10 MB accepted, 19 MB rejected (`ValidationException`). `MaxBytes` is now
+    15 MB.
+- **`make verify` (2026-12-18): PASS**, 15 packages. New: `TestBedrock_*` and
+  `TestToolSchema_FitsBedrockGrammar` (matrix H8). The opt-in live test
+  `-tags bedrocklive TestLive_Extract` is listed under "Outside the deterministic
+  suite".
+- **Infrastructure follow-ups:**
+  - eks-prod: IAM `bedrock:InvokeModel` on the inference profile and its foundation
+    models in us-east-1, us-east-2 and us-west-2, replacing `bedrock-mantle`;
+  - gitops: `EXTRACTION_MODEL`, and worker egress to
+    `bedrock-runtime.us-east-1.amazonaws.com`.
+- **Still unmeasured:** accuracy on real supplier documents. Run the live test on them
+  (kept outside Git).
 
 ## Open items (2026-12-16)
 - **GS1 at unit level:** undecided. The owner asked the 3PL and is waiting for an answer.
