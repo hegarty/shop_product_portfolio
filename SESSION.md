@@ -3,7 +3,7 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-18** (cost intelligence: shop_docs ADR-0020 accepted; M2 financial documents + extraction built, PR open; not deployed).
+**Last updated: 2026-12-22** (extraction on Nova 2 Lite merged, IAM applied and promoted; Keycloak 26.8.4 for CVE-2026-127227 promoted to staging and prod; cluster down, so neither is running yet).
 
 ## Cost intelligence (ADR-0020 accepted 2026-12-17; M2 built 2026-12-18)
 - **Proposal and decision:** shop_docs PR #28 (merged) — `docs/cost-intelligence/`
@@ -61,8 +61,9 @@ every session that changes state. Public repo: no store data, no secrets.
     `ab9248a32ab7`, with schema at version 4. `/healthz` and `/readyz` return 200;
     `/documents` redirects to sign-in.
 - **Still open:**
-  - **First real upload:** superseded by the switch to Nova 2 Lite (see above). Upload
-    one real document (kept out of Git) once that is deployed.
+  - **First real upload:** superseded by the switch to Nova 2 Lite (see above). The Nova
+    image is now promoted (eks-prod-gitops#20); upload one real document (kept out of
+    Git) after the next `up`.
   - **Group membership:** nobody is in `devmoto-finance-viewers` or
     `devmoto-cost-reviewers` yet. Operators who should see costs need adding in the
     console. Admins are unaffected.
@@ -105,6 +106,50 @@ every session that changes state. Public repo: no store data, no secrets.
     `bedrock-runtime.us-east-1.amazonaws.com`.
 - **Still unmeasured:** accuracy on real supplier documents. Run the live test on them
   (kept outside Git).
+- **Merged, applied and promoted (2026-12-21; the owner asked for each step):**
+  - **#29** merged. CI passed on main; release `v20261221-4510871af22f`
+    (`sha256:a3e9648d…22a0`).
+  - **eks-prod#48** merged and applied with the owner's SSO session. Result: 0 added,
+    1 changed, 0 destroyed. Updated in place, so unlike #47 there was no gap without a
+    policy. Statements checked afterwards: `InvokeExtractionProfile` and
+    `InvokeExtractionModelViaProfile`; the `bedrock-mantle` statement is gone. The
+    cluster was down, but the Pod Identity role exists, so the apply did not need it.
+  - **eks-prod-gitops#20** merged (`5339a37`). It sets the image, `EXTRACTION_MODEL`,
+    and the worker's egress to `bedrock-runtime.us-east-1.amazonaws.com`. The render
+    shows 4 containers on the new digest.
+- **Not running yet:** the cluster is down. The next `eks-lifecycle up` deploys it.
+  Until #20 merged, the pinned image (`ab9248a`) used the Mantle client, which the new
+  IAM no longer allows, so it could not have extracted.
+- **After the next `up`:**
+  - upload one real invoice (kept out of Git) at `/documents`, and check that a draft
+    appears;
+  - run `scripts/live-smoke.sh`.
+
+## Keycloak CVE-2026-127227 (2026-12-21/22)
+- **The CVE:** Critical, CVSS 9.6. After an identity-provider broker login, Keycloak
+  doesn't record which user completed the flow. Someone with a brokered account can log
+  in as any local user, realm admins included, with no password or MFA. Fixed upstream
+  in 26.8.3 (keycloak#56244). We ran 26.8.2, so the version was affected.
+- **Exposure:** neither realm config (staging or prod, `devmoto` or `master`) defines
+  an identity provider, so there was no brokered account to start from.
+  keycloak-config-cli doesn't manage identity providers, though, so one added in the
+  console would not show up in config. Not checked live, because the cluster is down.
+  Nothing was running, so nothing was exposed.
+- **Remediation, at the owner's request:**
+  - shop_keycloak#7 (merged, `5599aff`): Keycloak 26.8.4, the latest release, which also
+    fixes about 20 more CVEs. keycloak-config-cli stays at 6.6.0-26.8.1, the newest
+    26.8 build. `make verify` passed; CI build, govulncheck and `images` (two-node local
+    smoke) passed.
+  - Release `v20261221-5599aff583e5`: keycloak `sha256:245440d1…a86c`, reconciler
+    `sha256:3e1f3690…d8d1e1`.
+  - eks-prod-gitops#21 (staging, `5e14b60`) and #22 (prod, `3a73aa9`) merged. `main`
+    renders both environments on the new digests.
+- **Gate skipped, on the owner's decision:** prod was promoted without
+  `make verify-postdeploy` on staging, which can't run while the cluster is down, so
+  prod never starts on the vulnerable version. The prod kustomization comment says so.
+- **After the next `up`:**
+  - run `make verify-postdeploy` against staging, locally (the allow-list blocks CI);
+  - confirm in the console that neither realm has an identity provider.
 
 ## Open items (2026-12-16)
 - **GS1 at unit level:** undecided. The owner asked the 3PL and is waiting for an answer.
