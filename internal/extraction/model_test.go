@@ -20,6 +20,7 @@ type fakeConverse struct {
 	mu      sync.Mutex
 	answer  func(group []string) (*bedrockruntime.ConverseOutput, error)
 	schemas []map[string]any
+	inputs  []*bedrockruntime.ConverseInput
 }
 
 func (f *fakeConverse) Converse(_ context.Context, in *bedrockruntime.ConverseInput, _ ...func(*bedrockruntime.Options)) (*bedrockruntime.ConverseOutput, error) {
@@ -33,6 +34,7 @@ func (f *fakeConverse) Converse(_ context.Context, in *bedrockruntime.ConverseIn
 	}
 	f.mu.Lock()
 	f.schemas = append(f.schemas, schema)
+	f.inputs = append(f.inputs, in)
 	f.mu.Unlock()
 	return f.answer(group)
 }
@@ -101,6 +103,45 @@ func TestBedrock_SectionsMergeIntoAStrictDraft(t *testing.T) {
 	}
 	if d.Header["revision"].Text != nil || d.Header["revision"].Page != nil || d.Header["invoice_total"].String() != "$10.00" {
 		t.Errorf("null mapping: %+v %+v", d.Header["revision"], d.Header["invoice_total"])
+	}
+}
+
+// TestBedrock_RequestShapePerModel: Claude gets auto tool choice, no
+// temperature and a 64K cap (it rejects the first two, and needs the third
+// for a long invoice); other models keep the forced call, temperature 0 and
+// 32K. Both still produce a strict draft from the same answers.
+func TestBedrock_RequestShapePerModel(t *testing.T) {
+	cases := []struct {
+		model       string
+		forced      bool
+		maxTokens   int32
+		temperature bool
+	}{
+		{"us.anthropic.claude-sonnet-5-6", false, 64000, false},
+		{"us.amazon.nova-2-lite-v1:0", true, 32000, true},
+	}
+	for _, c := range cases {
+		fake := &fakeConverse{answer: fromDraft(t, sampleDraft())}
+		out, err := (&Bedrock{client: fake, ModelID: c.model}).Extract(context.Background(), Input{Bytes: []byte("%PDF-"), MediaType: "application/pdf"})
+		if err != nil {
+			t.Fatalf("%s: %v", c.model, err)
+		}
+		if _, err := Decode(out.Raw); err != nil {
+			t.Fatalf("%s: %v", c.model, err)
+		}
+		for _, in := range fake.inputs {
+			_, forced := in.ToolConfig.ToolChoice.(*types.ToolChoiceMemberTool)
+			_, auto := in.ToolConfig.ToolChoice.(*types.ToolChoiceMemberAuto)
+			if forced != c.forced || auto == c.forced {
+				t.Errorf("%s: tool choice %T", c.model, in.ToolConfig.ToolChoice)
+			}
+			if got := aws.ToInt32(in.InferenceConfig.MaxTokens); got != c.maxTokens {
+				t.Errorf("%s: max tokens %d", c.model, got)
+			}
+			if (in.InferenceConfig.Temperature != nil) != c.temperature {
+				t.Errorf("%s: temperature set = %v", c.model, in.InferenceConfig.Temperature != nil)
+			}
+		}
 	}
 }
 

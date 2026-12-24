@@ -180,3 +180,60 @@ configuration change.
   proposal assumed for Claude.
 - The model's earliest end-of-life date listed by AWS ("no sooner than 2026-12-02") has
   passed, and no end-of-life date is set. Watch for a deprecation notice.
+
+## Amendment 2026-12-24: Claude Sonnet 5.6, called from the management account
+**Decision.** The owner moved extraction to Claude Sonnet 5.6
+(`us.anthropic.claude-sonnet-5-6`) after the first real invoice. The model is called
+through a role in the AWS management account (907815944224). Nova 2 Lite stays
+configured as the fallback.
+
+**Why.** On the first real supplier document (42 product lines plus subtotal,
+shipping, discount and total rows; owner's file, kept out of Git), measured with
+`TestLive_Extract`:
+- **Nova 2 Lite:** 46 lines (the footer rows as items), the buyer's address as the
+  supplier's, quantities left in the colour cells, "/" kept as a SKU, and the
+  swapped SKUs on two lines not noted. The prompt already forbade the first three.
+- **Qwen3-VL 235B:** doesn't accept PDFs. From page images it returned no lines and
+  no charges.
+- **Sonnet 5.5 and 5.6:**
+  - 42 lines; quantity, subtotal and total checks all pass;
+  - colours split from quantities; "/" recorded as missing; wrapped part numbers
+    rejoined; shipping recorded as kind "shipping";
+  - the SKU colour conflict on lines 10 and 11 noted.
+
+  About 2.5 min and 45k input / 33–38k output tokens across the three calls,
+  roughly $0.45 per invoice at Anthropic list price.
+
+**Why the management account.** In eks-prod (and the ops and eks-dev accounts), every
+Anthropic and xAI model is refused with "not available for this account". That holds
+even after the use-case form, an accepted Marketplace agreement, and
+`GetFoundationModelAvailability` reporting everything available. An AWS Support case
+is open. The management account invokes the same models. AWS advises against
+workloads in the management account; the owner accepted that, on the condition that
+the role there can only invoke the model.
+
+**How:**
+- **Management-account role:** `eks-prod-portfolio-extraction-bedrock` (landingzone
+  `management_account/baseline/bedrock-extraction-invoker`). It allows only
+  `bedrock:InvokeModel` on the Sonnet 5.6 US inference profile, and on its foundation
+  model in us-east-1, us-east-2 and us-west-2 through that profile. It is assumable
+  only by the portfolio's Pod Identity role, from inside the organization.
+- **eks-prod:** the pod role may assume that one role. Its Nova statements stay.
+- **App:**
+  - `EXTRACTION_ROLE_ARN` (optional): model calls use the assumed role; nothing else
+    does.
+  - Request shape by model family. Claude on Bedrock rejects a forced tool choice
+    and `temperature`, so Claude calls use `auto` tool choice, no temperature, and a
+    64K output cap per call. A reply with no tool call is the existing retryable
+    `no_tool_call`. Strict `Decode` is unchanged and still the only guarantee of
+    shape.
+- **Gitops:** `EXTRACTION_MODEL`, `EXTRACTION_ROLE_ARN`, and worker egress to
+  `sts.us-east-1.amazonaws.com`.
+- **Rollback:** set `EXTRACTION_MODEL` back to Nova and unset `EXTRACTION_ROLE_ARN`.
+
+**Consequences:**
+- A production dependency lives in the management account. Move it to eks-prod
+  (remove the role and the variable) once AWS enables Anthropic models there.
+- Sonnet 5.6's Bedrock price has not been confirmed. Check the first month's bill.
+- One invoice is a sample of one. Keep reviewing drafts, and run the live test on
+  documents from other suppliers.
