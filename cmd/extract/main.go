@@ -53,11 +53,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	model, err := extraction.NewBedrock(ctx, cfg.AWSRegion, cfg.ExtractionModel)
+	model, err := extraction.NewBedrock(ctx, cfg.AWSRegion, cfg.ExtractionModel, cfg.ExtractionRoleARN)
 	if err != nil {
 		return err
 	}
-	log.Info("extraction worker started", "model", cfg.ExtractionModel, "bucket", cfg.DocumentsBucket, "version", version)
+	log.Info("extraction worker started", "model", cfg.ExtractionModel, "cross_account", cfg.ExtractionRoleARN != "", "bucket", cfg.DocumentsBucket, "version", version)
 	w := &extraction.Worker{Docs: docs, Model: model, Log: log}
 	return w.Run(ctx, 10*time.Second)
 }

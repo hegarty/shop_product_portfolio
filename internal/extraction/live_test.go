@@ -35,7 +35,7 @@ func TestLive_Extract(t *testing.T) {
 		model = "us.amazon.nova-2-lite-v1:0"
 	}
 	ctx := context.Background()
-	m, err := extraction.NewBedrock(ctx, region, model)
+	m, err := extraction.NewBedrock(ctx, region, model, os.Getenv("EXTRACTION_ROLE_ARN"))
 	if err != nil {
 		t.Fatal(err)
 	}

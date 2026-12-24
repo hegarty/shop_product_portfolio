@@ -60,6 +60,9 @@ type Config struct {
 	// ExtractionModel is a Bedrock model or inference profile ID, called
 	// through the Converse API (ADR 0009 amendment 2026-12-18).
 	ExtractionModel string
+	// ExtractionRoleARN, when set, is the role model calls are made with
+	// (assumed from the pod's role; ADR 0009 amendment 2026-12-24).
+	ExtractionRoleARN string
 	// Local-development overrides (used only when the secret IDs are empty).
 	localDB dbx.Config
 }
@@ -88,6 +91,7 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		DocumentsBucket:     l.StringDefault("DOCUMENTS_BUCKET", ""),
 		AWSRegion:           l.StringDefault("AWS_REGION", ""),
 		ExtractionModel:     l.StringDefault("EXTRACTION_MODEL", "us.amazon.nova-2-lite-v1:0"),
+		ExtractionRoleARN:   l.StringDefault("EXTRACTION_ROLE_ARN", ""),
 	}
 	if needShopify {
 		c.ShopDomain = l.String("SHOPIFY_SHOP_DOMAIN")
