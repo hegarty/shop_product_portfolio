@@ -1,5 +1,6 @@
-// Package suppliers is write workflow 2: create a supplier and attach
-// existing inventory items to it.
+// Package suppliers is write workflow 2: create a supplier, attach
+// existing inventory items to it, record its aliases and manage its
+// effective-dated relationships with items (ADR 0010).
 //
 // No suppliers table existed anywhere on the platform (checked 2026-12-06),
 // so Product Portfolio owns this one. Links reference Shopify's stable
@@ -181,6 +182,12 @@ func (s *Store) Attach(ctx context.Context, supplierID int64, itemIDs []string, 
 			attached = append(attached, id)
 		} else {
 			already = append(already, id)
+		}
+		// One source of truth for "who supplies what" (ADR 0010): an
+		// attach also opens a non-preferred relationship from today.
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		if _, err := OpenRelationship(ctx, tx, s.Tenant, supplierID, id, today, nil, actor, now); err != nil {
+			return nil, nil, err
 		}
 	}
 	if len(attached) > 0 {

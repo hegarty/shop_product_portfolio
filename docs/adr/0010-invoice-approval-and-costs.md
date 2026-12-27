@@ -109,6 +109,9 @@ rung that produces a candidate preselects it, and the reviewer still confirms.
 | 2 | An approved `supplier_sku_mappings` row for this supplier and part number (or description key) and variant signature | Yes, with its stored conversion |
 | 3 | Description, fitment, colour and size against catalog titles, options and SKU segments | Candidates only, ranked, never preselected |
 
+- **Keys:** a part number is compared without case, punctuation or spaces ("P-9" is
+  "p9"); a description by its words; a variant signature by its colour (guideline
+  colour codes BK, SV, BB, PK, else the colour word).
 - **Dropped from the proposal:** rung 5, LLM re-ranking. A second model call isn't worth
   it at this scale, and rung 3 plus a person is enough. Rung 3 of the proposal ("by
   precedent") is covered by rung 2, because every approval saves a mapping keyed by part
@@ -204,12 +207,15 @@ idempotency key. In one transaction it:
 - **Method version:** `purchase-v1`.
 - **Effective date:** the invoice date (B1).
 - **Append-only:** `invoices`, `invoice_lines`, `cost_records`, `supplier_aliases`,
-  `supplier_sku_mappings`, `document_resolutions` and `document_rejections` have triggers
-  that refuse `UPDATE` and `DELETE`. A migration test proves this.
-  - Relationships and mappings change state only by inserting a successor row: a
-    relationship that ends gets a successor with `effective_to` set, and a retired
-    mapping gets a successor with `retired_at` set.
-  - "Current" is always "newest not superseded".
+  `document_resolutions`, `document_rejections` and `catalog_price_history` have triggers
+  that refuse `UPDATE` and `DELETE`. A test proves this.
+  - Relationships and mappings may be **closed once**: a trigger allows exactly one
+    update per row, setting `effective_to` (relationships) or `retired_at` (mappings)
+    from NULL, together with who closed it and when. Any other change is refused, and
+    so is a second close. A change of state closes the open row and inserts a
+    successor.
+  - "Current" is always "newest not superseded" (cost records) or "open" (relationships
+    and mappings).
 
 **Correction** (`POST /cost-records/{id}/correct`):
 - What can change: the item, the conversion or the line total.
@@ -230,8 +236,11 @@ idempotency key. In one transaction it:
   - aliases can be added by hand (`supplier:write`) or are recorded by approval.
 - `supplier_item_relationships`:
   - effective-dated;
-  - at most one *preferred* relationship per item at any date, enforced by an exclusion
-    constraint;
+  - at most one open relationship per (supplier, item), and at most one open
+    *preferred* relationship per item, enforced by partial unique indexes on open rows.
+    (The proposal's exclusion constraint needs the `btree_gist` extension, which would
+    be a platform change to the shared database; closing rows once gives the same
+    guarantee);
   - approval creates open relationships that are not preferred;
   - `POST /suppliers/{id}/relationships` sets a preferred relationship or ends one.
     Either way it inserts a successor row.
@@ -293,7 +302,7 @@ which M4 adds as new columns.
     - `invoice_lines`;
     - `cost_records`;
     - `supplier_aliases`;
-    - `supplier_item_relationships` (needs `btree_gist` for the exclusion constraint);
+    - `supplier_item_relationships`;
     - `supplier_sku_mappings`;
     - `catalog_price_history`;
   - the nullable `suppliers` columns;

@@ -15,12 +15,14 @@ import (
 
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/composition"
+	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/documents"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/shopify"
 	"github.com/hegarty/shop_product_portfolio/internal/shopify/shopifyfake"
+	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 	"github.com/hegarty/shop_product_portfolio/internal/syncer"
 	"github.com/hegarty/shop_product_portfolio/internal/testenv"
 )
@@ -104,6 +106,30 @@ func (e *Env) Drain() {
 			return
 		}
 	}
+}
+
+// Costs returns the cost store (ADR 0010) over Docs.
+func (e *Env) Costs() *costs.Store {
+	return &costs.Store{Pool: e.Pool, Docs: e.Docs(), Tenant: Tenant, Now: e.Clock.Now}
+}
+
+// Suppliers returns the supplier store.
+func (e *Env) Suppliers() *suppliers.Store {
+	return &suppliers.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now}
+}
+
+// Extracted uploads a fixture, scripts the fake model with its draft and
+// runs the worker, returning the document ID.
+func (e *Env) Extracted(f extractiontest.Fixture, declared string) int64 {
+	e.T.Helper()
+	e.Model.Script(f.Bytes, f.Draft)
+	d, _, err := e.Docs().Upload(context.Background(), documents.UploadRequest{
+		Bytes: f.Bytes, Filename: f.Name + ".pdf", DeclaredType: declared, IdempotencyKey: "upload-" + f.Name, Actor: Reviewer})
+	if err != nil {
+		e.T.Fatalf("upload %s: %v", f.Name, err)
+	}
+	e.Drain()
+	return d.ID
 }
 
 // Reader returns a catalog reader.

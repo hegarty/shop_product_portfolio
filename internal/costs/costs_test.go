@@ -1,0 +1,567 @@
+package costs_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/hegarty/shop_product_portfolio/internal/costs"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
+	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
+	"github.com/hegarty/shop_product_portfolio/internal/harness"
+	"github.com/hegarty/shop_product_portfolio/internal/matching"
+	"github.com/hegarty/shop_product_portfolio/internal/testenv"
+)
+
+func TestMain(m *testing.M) { os.Exit(testenv.Main(m)) }
+
+var ctx = context.Background()
+
+// resolveAll matches lines 1–3 of ApprovableInvoice (keychain packs 10/1)
+// and excludes line 4.
+func resolveAll(t *testing.T, st *costs.Store, docID int64, supplier costs.SupplierChoice) *costs.Review {
+	t.Helper()
+	r, err := st.Review(ctx, docID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = st.Resolve(ctx, costs.ResolveRequest{DocumentID: docID, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Supplier: &supplier,
+		Lines: map[int]costs.LineChoice{
+			0: {Disposition: costs.Matched, ItemID: fixtures.ItemPegBlack, Num: 1, Den: 1},
+			1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket, Num: 1, Den: 1},
+			2: {Disposition: costs.Matched, ItemID: fixtures.ItemKeychn, Num: 10, Den: 1},
+			3: {Disposition: costs.Excluded, Reason: "sample, not stocked"},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = st.Review(ctx, docID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func approve(st *costs.Store, r *costs.Review, key string) (costs.Invoice, bool, error) {
+	return st.Approve(ctx, costs.ApproveRequest{DocumentID: r.Document.ID, ExtractionID: r.Extraction.ID, Version: r.Version,
+		IdempotencyKey: key, Actor: harness.Admin})
+}
+
+func blocking(cs []extraction.Check) []string {
+	var out []string
+	for _, c := range cs {
+		if c.Severity == extraction.Blocking {
+			out = append(out, c.Name+": "+c.Message)
+		}
+	}
+	return out
+}
+
+// TestApprove_WritesInvoiceCostsSupplierAndMappings: one approval creates
+// the supplier and its alias, the invoice and every line and charge, exact
+// cost records (line total authoritative; pack conversion applied),
+// relationships and mappings, audited once.
+func TestApprove_WritesInvoiceCostsSupplierAndMappings(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	doc := e.Extracted(extractiontest.ApprovableInvoice("INV-100"), "invoice")
+	r := resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"})
+	if b := blocking(r.Checks); len(b) > 0 {
+		t.Fatalf("unexpected blocking checks: %v", b)
+	}
+	auditBefore := testenv.Count(t, e.Pool, "audit_events")
+	inv, created, err := approve(st, r, "a1")
+	if err != nil || !created {
+		t.Fatalf("approve: %v created=%v", err, created)
+	}
+	if inv.Total != "452.6" || inv.Currency != "USD" || inv.Date.Format("2006-01-02") != "2026-11-03" || inv.SupplierName != "Example Alloy Parts" {
+		t.Errorf("invoice: %+v", inv)
+	}
+	if len(inv.Lines) != 5 {
+		t.Errorf("invoice lines = %d, want 4 lines + 1 charge", len(inv.Lines))
+	}
+	want := map[string]string{fixtures.ItemPegBlack: "8.690000", fixtures.ItemBracket: "5.000000", fixtures.ItemKeychn: "1.000000"}
+	latest, err := st.Latest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(latest) != len(want) {
+		t.Fatalf("cost records for %d items, want %d", len(latest), len(want))
+	}
+	for item, unit := range want {
+		c := latest[item]
+		if c.UnitCost != unit || c.Kind != "purchase" || c.MethodVersion != costs.MethodVersion || c.EffectiveDate != inv.Date {
+			t.Errorf("%s: %+v, want unit %s", item, c, unit)
+		}
+	}
+	if k := latest[fixtures.ItemKeychn]; k.InventoryQty != "30" || k.Conv != (costs.Conversion{Num: 10, Den: 1}) {
+		t.Errorf("pack conversion: qty %s conv %v", k.InventoryQty, k.Conv)
+	}
+	if d := latest[fixtures.ItemPegBlack].Display(); d != "8.6900" {
+		t.Errorf("display %s", d)
+	}
+	for tb, n := range map[string]int{"invoices": 1, "invoice_lines": 5, "cost_records": 3, "suppliers": 1, "supplier_aliases": 1,
+		"supplier_item_relationships": 3, "supplier_sku_mappings": 3} {
+		if got := testenv.Count(t, e.Pool, tb); got != n {
+			t.Errorf("%s = %d, want %d", tb, got, n)
+		}
+	}
+	// One supplier.create and one invoice.approve audit event.
+	if got := testenv.Count(t, e.Pool, "audit_events") - auditBefore; got != 2 {
+		t.Errorf("audit events = %d, want 2", got)
+	}
+	var detail string
+	if err := e.Pool.QueryRow(ctx, `SELECT detail::text FROM audit_events WHERE action='invoice.approve'`).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"Foot peg", "Example Alloy", "347.60", "INV-100"} {
+		if strings.Contains(detail, leak) {
+			t.Errorf("audit detail carries document content %q: %s", leak, detail)
+		}
+	}
+	// Approved: the review is closed to further resolutions and approvals.
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: "x",
+		Terms: &costs.Terms{NotDuplicate: "x"}}); !errors.Is(err, costs.ErrAlreadyApproved) {
+		t.Errorf("resolve after approval: %v", err)
+	}
+}
+
+// TestApprove_BlocksUntilResolvedAndOnConflicts: unresolved lines, a
+// missing supplier, a printed SKU contradicting the colour, a missing
+// conversion and a non-approvable kind all block; nothing is written.
+func TestApprove_BlocksUntilResolvedAndOnConflicts(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	f := extractiontest.ApprovableInvoice("INV-200")
+	// Line 1's printed SKU is the silver peg, its colour column black.
+	f.Draft.Lines[0]["devmoto_sku"] = extractiontest.V("PEG-UB-SV")
+	doc := e.Extracted(f, "invoice")
+	r, err := st.Review(ctx, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := strings.Join(blocking(r.Checks), "\n")
+	for _, want := range []string{"supplier:", "line 1 is not resolved", "line 4 is not resolved"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("missing blocking %q in:\n%s", want, b)
+		}
+	}
+	// The ladder never preselects the contradicted SKU.
+	if s := r.Suggestions[0]; s.Preselected != nil || len(s.Conflicts) == 0 {
+		t.Errorf("contradicted SKU preselected: %+v", s)
+	}
+	if s := r.Suggestions[1]; s.Preselected == nil || s.Preselected.ItemID != fixtures.ItemBracket || s.Preselected.Method != matching.MethodSKU {
+		t.Errorf("exact SKU not preselected: %+v", s)
+	}
+	if _, _, err := approve(st, r, "b1"); !isBlocked(err) {
+		t.Fatalf("approve unresolved: %v", err)
+	}
+	// Matching line 1 to the silver peg its SKU names still conflicts on colour.
+	r = resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"})
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{0: {Disposition: costs.Matched, ItemID: fixtures.ItemPegSilv, Num: 1, Den: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "conflict: line 1: printed colour") {
+		t.Errorf("colour conflict not blocking:\n%s", b)
+	}
+	// Matching it to the black peg conflicts with the printed SKU instead.
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{0: {Disposition: costs.Matched, ItemID: fixtures.ItemPegBlack, Num: 1, Den: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "belongs to a different item") {
+		t.Errorf("SKU conflict not blocking:\n%s", b)
+	}
+	if _, _, err := approve(st, r, "b2"); !isBlocked(err) {
+		t.Fatalf("approve with conflict: %v", err)
+	}
+	// A conversion is never defaulted; invalid choices are refused at resolve.
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket}}}); !errors.Is(err, costs.ErrInvalid) {
+		t.Errorf("missing conversion accepted: %v", err)
+	}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{3: {Disposition: costs.Excluded}}}); !errors.Is(err, costs.ErrInvalid) {
+		t.Errorf("exclusion without reason accepted: %v", err)
+	}
+	// A stale page cannot approve.
+	stale := *r
+	stale.Version = "x0.e0.r0"
+	if _, _, err := approve(st, &stale, "b3"); !errors.Is(err, costs.ErrStale) {
+		t.Errorf("stale approve: %v", err)
+	}
+	for _, tb := range []string{"invoices", "cost_records", "suppliers", "supplier_sku_mappings"} {
+		if n := testenv.Count(t, e.Pool, tb); n != 0 {
+			t.Errorf("%s = %d after refused approvals", tb, n)
+		}
+	}
+	// An order confirmation is not approvable until its kind is corrected.
+	oc := e.Extracted(extractiontest.RoundedPricesDDP(), "invoice")
+	r, _ = st.Review(ctx, oc)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "kind: a order_confirmation cannot be approved") {
+		t.Errorf("order confirmation approvable:\n%s", b)
+	}
+}
+
+func isBlocked(err error) bool {
+	var b *costs.BlockedError
+	return errors.As(err, &b)
+}
+
+// TestApprove_IdempotentAndConcurrent: a resubmitted approval returns the
+// same invoice; concurrent approvals of one document create exactly one.
+func TestApprove_IdempotentAndConcurrent(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	doc := e.Extracted(extractiontest.ApprovableInvoice("INV-300"), "invoice")
+	r := resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"})
+	var wg sync.WaitGroup
+	results := make([]error, 8)
+	ids := make([]int64, 8)
+	for i := range results {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			inv, _, err := approve(st, r, fmt.Sprintf("c%d", i))
+			results[i], ids[i] = err, inv.ID
+		}(i)
+	}
+	wg.Wait()
+	ok, already := 0, 0
+	for _, err := range results {
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, costs.ErrAlreadyApproved):
+			already++
+		default:
+			t.Errorf("concurrent approve: %v", err)
+		}
+	}
+	if ok != 1 || already != 7 {
+		t.Errorf("ok=%d already=%d, want 1 and 7", ok, already)
+	}
+	var key string
+	for i, err := range results {
+		if err == nil {
+			key = fmt.Sprintf("c%d", i)
+		}
+	}
+	inv, created, err := approve(st, r, key)
+	if err != nil || created {
+		t.Fatalf("resubmit: %v created=%v", err, created)
+	}
+	for tb, n := range map[string]int{"invoices": 1, "cost_records": 3, "suppliers": 1} {
+		if got := testenv.Count(t, e.Pool, tb); got != n {
+			t.Errorf("%s = %d, want %d", tb, got, n)
+		}
+	}
+	other := e.Extracted(extractiontest.ProformaSets(), "proforma")
+	ro, _ := st.Review(ctx, other)
+	if _, _, err := approve(st, ro, key); !errors.Is(err, costs.ErrIdempotencyMismatch) {
+		t.Errorf("key reused on another document: %v (invoice %d)", err, inv.ID)
+	}
+}
+
+// TestApprove_AliasAndMappingReusedOnNextInvoice: the supplier's printed
+// name resolves by alias, and the mapping saved at first approval
+// preselects the SKU-less line with its pack conversion.
+func TestApprove_AliasAndMappingReusedOnNextInvoice(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	first := e.Extracted(extractiontest.ApprovableInvoice("INV-400"), "invoice")
+	if _, _, err := approve(st, resolveAll(t, st, first, costs.SupplierChoice{CreateName: "Example Alloy Parts"}), "m1"); err != nil {
+		t.Fatal(err)
+	}
+	f := extractiontest.ApprovableInvoice("INV-401")
+	f.Draft.Supplier["name"] = extractiontest.V("EXAMPLE ALLOY PARTS CO LTD")
+	next := e.Extracted(f, "invoice")
+	r, err := st.Review(ctx, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.AliasSupplierID == 0 {
+		t.Fatal("printed name did not resolve by alias")
+	}
+	// Mapping lookups need the supplier resolved.
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: next, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Supplier: &costs.SupplierChoice{SupplierID: r.AliasSupplierID}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, next)
+	p := r.Suggestions[2].Preselected
+	if p == nil || p.ItemID != fixtures.ItemKeychn || p.Method != matching.MethodMapping || p.Numerator != 10 || p.Denominator != 1 {
+		t.Errorf("mapping not reused: %+v", r.Suggestions[2])
+	}
+	if p := r.Suggestions[0].Preselected; p == nil || p.Numerator != 1 {
+		t.Errorf("SKU line lost its mapped conversion: %+v", r.Suggestions[0])
+	}
+}
+
+// TestApprove_DuplicateRevisionSupersedes: an invoice number already
+// approved from the supplier blocks until answered; a revision supersedes
+// the earlier records line by line, keeping them in history; records for
+// items the revision omits stay current.
+func TestApprove_DuplicateRevisionSupersedes(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	first := e.Extracted(extractiontest.ApprovableInvoice("INV-500"), "invoice")
+	inv1, _, err := approve(st, resolveAll(t, st, first, costs.SupplierChoice{CreateName: "Example Alloy Parts"}), "d1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := extractiontest.ApprovableInvoice("INV-500")
+	f.Name = "approvable-INV-500-rev"
+	f.Bytes = append(f.Bytes, []byte("rev B")...)
+	f.Draft.Document.Kind = "revised_invoice"
+	f.Draft.Header["revision"] = extractiontest.V("B")
+	// The revision drops the bracket and reprices the peg to $8.50 × 40.
+	f.Draft.Lines = []map[string]extraction.Value{f.Draft.Lines[0], f.Draft.Lines[2], f.Draft.Lines[3]}
+	f.Draft.Lines[0]["unit_price"], f.Draft.Lines[0]["line_total"] = extractiontest.V("$8.50"), extractiontest.V("$340.00")
+	f.Draft.Header["subtotal"], f.Draft.Header["invoice_total"] = extractiontest.V("$375.00"), extractiontest.V("$395.00")
+	rev := e.Extracted(f, "revised_invoice")
+	r, _ := st.Review(ctx, rev)
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: rev, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Supplier: &costs.SupplierChoice{SupplierID: inv1.SupplierID},
+		Lines: map[int]costs.LineChoice{
+			0: {Disposition: costs.Matched, ItemID: fixtures.ItemPegBlack, Num: 1, Den: 1},
+			1: {Disposition: costs.Matched, ItemID: fixtures.ItemKeychn, Num: 10, Den: 1},
+			2: {Disposition: costs.Excluded, Reason: "sample"},
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, rev)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "duplicate:") {
+		t.Fatalf("duplicate number not blocking:\n%s", b)
+	}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: rev, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Terms: &costs.Terms{SupersedesInvoiceID: inv1.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, rev)
+	inv2, _, err := approve(st, r, "d2")
+	if err != nil {
+		t.Fatalf("approve revision: %v", err)
+	}
+	latest, _ := st.Latest(ctx)
+	peg := latest[fixtures.ItemPegBlack]
+	if peg.InvoiceID != inv2.ID || peg.UnitCost != "8.500000" || peg.SupersedesID == nil {
+		t.Errorf("peg after revision: %+v", peg)
+	}
+	if br := latest[fixtures.ItemBracket]; br.InvoiceID != inv1.ID || !br.Current() {
+		t.Errorf("bracket omitted from the revision should stay current: %+v", br)
+	}
+	hist, _ := st.ItemHistory(ctx, fixtures.ItemPegBlack)
+	if len(hist) != 2 || hist[1].Current() || hist[1].UnitCost != "8.690000" {
+		t.Errorf("history keeps the original: %+v", hist)
+	}
+	got, _ := st.Invoice(ctx, inv1.ID)
+	if got.SupersededByID == nil || *got.SupersededByID != inv2.ID {
+		t.Errorf("original not marked superseded: %+v", got.SupersededByID)
+	}
+	// A third approval may not supersede the already-superseded invoice.
+	g := extractiontest.ApprovableInvoice("INV-500")
+	g.Name, g.Bytes = "approvable-INV-500-rev-c", append(g.Bytes, []byte("rev C")...)
+	third := e.Extracted(g, "revised_invoice")
+	r, _ = st.Review(ctx, third)
+	_ = st.Resolve(ctx, costs.ResolveRequest{DocumentID: third, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Terms: &costs.Terms{SupersedesInvoiceID: inv1.ID}, Supplier: &costs.SupplierChoice{SupplierID: inv1.SupplierID}})
+	r, _ = st.Review(ctx, third)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "already superseded") {
+		t.Errorf("double supersession not blocked:\n%s", b)
+	}
+}
+
+// TestCorrect_SupersedesAndFixesTheMapping: a correction is a new record
+// (reason required, original kept); a conversion correction retires the
+// line's mapping and records the corrected one.
+func TestCorrect_SupersedesAndFixesTheMapping(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	doc := e.Extracted(extractiontest.ApprovableInvoice("INV-600"), "invoice")
+	if _, _, err := approve(st, resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"}), "x1"); err != nil {
+		t.Fatal(err)
+	}
+	latest, _ := st.Latest(ctx)
+	kc := latest[fixtures.ItemKeychn]
+	if _, err := st.Correct(ctx, costs.CorrectRequest{CostRecordID: kc.ID, Conversion: &costs.Conversion{Num: 5, Den: 1}, Actor: harness.Admin}); !errors.Is(err, costs.ErrInvalid) {
+		t.Errorf("correction without reason: %v", err)
+	}
+	c, err := st.Correct(ctx, costs.CorrectRequest{CostRecordID: kc.ID, Conversion: &costs.Conversion{Num: 5, Den: 1}, Reason: "packs of 5, not 10", Actor: harness.Admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Kind != "correction" || c.UnitCost != "2.000000" || c.SupersedesID == nil || *c.SupersedesID != kc.ID || c.InventoryQty != "15" {
+		t.Errorf("correction: %+v", c)
+	}
+	if _, err := st.Correct(ctx, costs.CorrectRequest{CostRecordID: kc.ID, LineTotal: "1", Reason: "again", Actor: harness.Admin}); !errors.Is(err, costs.ErrSuperseded) {
+		t.Errorf("correcting a superseded record: %v", err)
+	}
+	var live, retired int
+	if err := e.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE retired_at IS NULL AND conv_numerator=5), count(*) FILTER (WHERE retired_at IS NOT NULL)
+		FROM supplier_sku_mappings WHERE match_key='part:kc10'`).Scan(&live, &retired); err != nil {
+		t.Fatal(err)
+	}
+	if live != 1 || retired != 1 {
+		t.Errorf("mapping after correction: live(5/1)=%d retired=%d", live, retired)
+	}
+	hist, _ := st.ItemHistory(ctx, fixtures.ItemKeychn)
+	if len(hist) != 2 {
+		t.Errorf("history = %d records, want 2", len(hist))
+	}
+}
+
+// TestApprove_CreditNoteReducesTheLine: a credit note's matched line
+// supersedes the credited invoice's record with a reduced line total.
+func TestApprove_CreditNoteReducesTheLine(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	doc := e.Extracted(extractiontest.ApprovableInvoice("INV-700"), "invoice")
+	inv, _, err := approve(st, resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"}), "cr1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := extractiontest.ApprovableInvoice("CN-700")
+	f.Draft.Document.Kind = "credit_note"
+	f.Draft.Lines = f.Draft.Lines[:1]
+	f.Draft.Lines[0]["unit_price"], f.Draft.Lines[0]["line_total"] = extractiontest.V("$0.5"), extractiontest.V("$20.00")
+	f.Draft.Header["subtotal"], f.Draft.Header["invoice_total"] = extractiontest.V("$20.00"), extractiontest.V("$20.00")
+	f.Draft.Charges = []extraction.Charge{}
+	cn := e.Extracted(f, "credit_note")
+	r, _ := st.Review(ctx, cn)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "choose the invoice this credit note adjusts") {
+		t.Errorf("credit note without reference approvable:\n%s", b)
+	}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: cn, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Supplier: &costs.SupplierChoice{SupplierID: inv.SupplierID}, Terms: &costs.Terms{CreditsInvoiceID: inv.ID},
+		Lines: map[int]costs.LineChoice{0: {Disposition: costs.Matched, ItemID: fixtures.ItemPegBlack, Num: 1, Den: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, cn)
+	if _, _, err := approve(st, r, "cr2"); err != nil {
+		t.Fatalf("approve credit: %v", err)
+	}
+	latest, _ := st.Latest(ctx)
+	peg := latest[fixtures.ItemPegBlack]
+	// (347.60 − 20.00) ÷ 40 = 8.19
+	if peg.Kind != "credit" || peg.UnitCost != "8.190000" || peg.LineTotal != "327.6" || peg.EffectiveDate != inv.Date {
+		t.Errorf("credited peg: %+v", peg)
+	}
+}
+
+// TestApprove_ProformaApprovedAndFXRequired: a proforma is approved like an
+// invoice (B2); a non-USD invoice needs a rate, its source and date (B9)
+// and the cost is converted exactly.
+func TestApprove_ProformaApprovedAndFXRequired(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	f := extractiontest.ApprovableInvoice("PI-800")
+	f.Draft.Document.Kind = "proforma"
+	f.Draft.Header["currency"] = extractiontest.V("EUR")
+	doc := e.Extracted(f, "proforma")
+	r := resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"})
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "fx:") || strings.Contains(b, "kind:") {
+		t.Fatalf("want only the fx block for a EUR proforma:\n%s", b)
+	}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Terms: &costs.Terms{FXRate: "1.25"}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "source and date") {
+		t.Errorf("rate without source accepted:\n%s", b)
+	}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Terms: &costs.Terms{FXRate: "1.25", FXSource: "bank statement", FXDate: "2026-11-03"}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	inv, _, err := approve(st, r, "fx1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, _ := st.Latest(ctx)
+	// 347.60 EUR × 1.25 ÷ 40 = 10.8625 USD
+	if p := latest[fixtures.ItemPegBlack]; inv.Kind != "proforma" || p.UnitCost != "10.862500" || p.Currency != "EUR" || p.ShopCurrency != "USD" {
+		t.Errorf("proforma EUR: kind %s, %+v", inv.Kind, p)
+	}
+}
+
+// TestReject_ClosesTheExtraction: a rejected extraction cannot be
+// resolved or approved; the reason is required.
+func TestReject_ClosesTheExtraction(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	doc := e.Extracted(extractiontest.ApprovableInvoice("INV-900"), "invoice")
+	r := resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"})
+	if err := st.Reject(ctx, doc, r.Extraction.ID, " ", harness.Admin); !errors.Is(err, costs.ErrInvalid) {
+		t.Errorf("reject without reason: %v", err)
+	}
+	if err := st.Reject(ctx, doc, r.Extraction.ID, "duplicate scan", harness.Admin); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if _, _, err := approve(st, r, "r1"); !errors.Is(err, costs.ErrRejected) {
+		t.Errorf("approve after reject: %v", err)
+	}
+	if r.Rejection == nil || r.Rejection.Reason != "duplicate scan" {
+		t.Errorf("rejection: %+v", r.Rejection)
+	}
+}
+
+// TestFinancialTables_AppendOnly: cost history cannot be edited or deleted
+// in place; relationships and mappings can only be closed, once.
+func TestFinancialTables_AppendOnly(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	doc := e.Extracted(extractiontest.ApprovableInvoice("INV-1000"), "invoice")
+	if _, _, err := approve(st, resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"}), "ao"); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		`UPDATE cost_records SET unit_cost = 0`,
+		`DELETE FROM cost_records`,
+		`UPDATE invoices SET invoice_total = 0`,
+		`DELETE FROM invoice_lines`,
+		`UPDATE document_resolutions SET value = '{}'`,
+		`DELETE FROM supplier_aliases`,
+		`UPDATE supplier_item_relationships SET preferred = true`,
+		`DELETE FROM supplier_item_relationships`,
+		`UPDATE supplier_sku_mappings SET conv_numerator = 99`,
+		`UPDATE supplier_sku_mappings SET retired_at = now(), retired_by = 'x', retire_reason = 'x', conv_numerator = 99`,
+	} {
+		if _, err := e.Pool.Exec(ctx, sql); err == nil {
+			t.Errorf("%s: allowed", sql)
+		}
+	}
+	// Closing once is allowed; closing again is not.
+	if _, err := e.Pool.Exec(ctx, `UPDATE supplier_sku_mappings SET retired_at = now(), retired_by = 'x', retire_reason = 'x' WHERE match_key = 'part:kc10'`); err != nil {
+		t.Errorf("retire once: %v", err)
+	}
+	if _, err := e.Pool.Exec(ctx, `UPDATE supplier_sku_mappings SET retired_at = now(), retired_by = 'y', retire_reason = 'y' WHERE match_key = 'part:kc10'`); err == nil {
+		t.Error("retired twice")
+	}
+	var view int
+	if err := e.Pool.QueryRow(ctx, `SELECT count(*) FROM v_approved_unit_costs`).Scan(&view); err != nil || view != 3 {
+		t.Errorf("v_approved_unit_costs rows = %d (%v), want 3", view, err)
+	}
+}

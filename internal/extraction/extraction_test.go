@@ -96,13 +96,17 @@ func TestParseAmount(t *testing.T) {
 			t.Errorf("ParseAmount(%q) = %v %v, want %s", in, r, ok, want)
 		}
 	}
-	for _, bad := range []string{"", "Black 80", "1e3", "12.5.1", "approx 10", "--"} {
+	// Decimal commas are refused, never read as thousands ("1.234,50" is not 1.2345).
+	for _, bad := range []string{"", "Black 80", "1e3", "12.5.1", "approx 10", "--", "1.234,50", "12,5", "€ 3,20", "(1,25)"} {
 		if _, _, ok := extraction.ParseAmount(bad); ok {
 			t.Errorf("ParseAmount(%q) accepted", bad)
 		}
 	}
 	if _, ok := extraction.ParseQuantity("Black 80"); ok {
 		t.Error("a mixed colour/quantity cell parsed as a quantity")
+	}
+	if _, ok := extraction.ParseQuantity("2,5"); ok {
+		t.Error("a decimal-comma quantity parsed")
 	}
 }
 
@@ -168,8 +172,12 @@ func TestChecks_InvoiceTotalReconciliation(t *testing.T) {
 	if c := checksBy(cs, "total"); len(c) != 1 || c[0].Severity != extraction.Passed {
 		t.Errorf("proforma total: %+v", c)
 	}
-	if c := checksBy(cs, "document_kind"); len(c) != 1 || !strings.Contains(c[0].Message, "provisional") {
-		t.Errorf("proforma warning: %+v", c)
+	// Owner decision B2: a proforma is approvable; the kind is noted, not warned.
+	if c := checksBy(cs, "document_kind"); len(c) != 1 || c[0].Severity != extraction.Info || !strings.Contains(c[0].Message, "supersede") {
+		t.Errorf("proforma note: %+v", c)
+	}
+	if c := checksBy(extraction.Run(extractiontest.RoundedPricesDDP().Draft), "document_kind"); len(c) != 1 || c[0].Severity != extraction.Warning {
+		t.Errorf("order confirmation warning: %+v", c)
 	}
 
 	// Missing required values block; nothing is assumed.
