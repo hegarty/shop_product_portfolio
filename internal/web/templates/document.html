@@ -105,9 +105,9 @@
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
   {{$chosen := .SupplierID}}{{if not $chosen}}{{$chosen = .AliasSupplierID}}{{end}}
   {{if .AliasSupplierID}}<p class="muted" data-testid="alias-match">The printed name matches a known supplier.</p>{{end}}
-  <label><input type="radio" name="mode" value="existing" {{if or $chosen (not .Resolutions.Supplier)}}checked{{end}}> Existing supplier
+  <label><input type="radio" name="mode" value="existing" {{if $chosen}}checked{{end}} data-testid="supplier-existing"> Existing supplier
     <select name="supplier_id" data-testid="supplier-select"><option value="">—</option>{{range $pg.SupplierOptions}}<option value="{{.ID}}" {{if eq .ID $chosen}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-  <label><input type="radio" name="mode" value="new" {{with .Resolutions.Supplier}}{{if .CreateName}}checked{{end}}{{end}} data-testid="supplier-new"> New supplier named
+  <label><input type="radio" name="mode" value="new" {{if not $chosen}}checked{{end}} data-testid="supplier-new"> New supplier named
     <input name="create_name" maxlength="200" value="{{with .Resolutions.Supplier}}{{if .CreateName}}{{.CreateName}}{{end}}{{else}}{{.Draft.Supplier.name.String}}{{end}}" data-testid="supplier-name"></label>
   <button type="submit" data-testid="supplier-submit">Save supplier</button>
   {{with .Resolutions.Supplier}}<span class="badge" data-testid="supplier-resolved">resolved{{if .CreateName}}: create “{{.CreateName}}”{{end}}</span>{{end}}
