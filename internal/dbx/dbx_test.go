@@ -18,6 +18,9 @@ var allTables = []string{
 	"sync_runs", "catalog_locations", "catalog_products", "catalog_inventory_items",
 	"catalog_variants", "catalog_sku_history", "kit_components", "inventory_observations",
 	"audit_events", "sku_reservations", "suppliers", "supplier_inventory_items",
+	"documents", "document_jobs", "document_extractions", "extraction_edits",
+	"document_resolutions", "document_rejections", "invoices", "invoice_lines", "cost_records",
+	"supplier_aliases", "supplier_item_relationships", "supplier_sku_mappings", "catalog_price_history",
 }
 
 func tablesIn(t *testing.T, ctx context.Context, name string) map[string]bool {
@@ -120,6 +123,47 @@ func TestMigrations_UpgradeFromPreviousRelease(t *testing.T) {
 	}
 	if err := dbx.MigrateUp(ctx, p); err != nil {
 		t.Fatalf("re-up: %v", err)
+	}
+}
+
+// TestMigrations_0005BackfillsSupplierLinks: workflow 2's supplier ↔ item
+// links written before migration 0005 become open, non-preferred
+// relationships dated from the link, and stay in supplier_inventory_items
+// for the previous image.
+func TestMigrations_0005BackfillsSupplierLinks(t *testing.T) {
+	ctx := context.Background()
+	name := testenv.NewDatabase(t)
+	p := testenv.Pool(t, name)
+	if err := dbx.MigrateUpTo(ctx, p, 4); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, `
+		INSERT INTO catalog_inventory_items (tenant_id, inventory_item_id, tracked, first_seen_at, last_seen_at)
+			VALUES ('t','gid://shopify/InventoryItem/1',true,now(),now());
+		INSERT INTO suppliers (id, tenant_id, name, name_key, created_by, created_at, idempotency_key)
+			VALUES (1,'t','Acme','acme','op',now(),'k');
+		INSERT INTO supplier_inventory_items (tenant_id, supplier_id, inventory_item_id, created_by, created_at)
+			VALUES ('t',1,'gid://shopify/InventoryItem/1','op','2026-12-05T23:30:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbx.MigrateUp(ctx, p); err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	var preferred, open bool
+	var from string
+	if err := p.QueryRow(ctx, `SELECT preferred, effective_to IS NULL, effective_from::text FROM supplier_item_relationships
+		WHERE tenant_id='t' AND supplier_id=1`).Scan(&preferred, &open, &from); err != nil {
+		t.Fatal(err)
+	}
+	if preferred || !open || from != "2026-12-05" {
+		t.Errorf("backfilled relationship: preferred=%v open=%v from=%s", preferred, open, from)
+	}
+	if n := testenv.Count(t, p, "supplier_inventory_items"); n != 1 {
+		t.Errorf("supplier_inventory_items = %d, want the link kept", n)
+	}
+	var status string
+	if err := p.QueryRow(ctx, `SELECT status FROM suppliers WHERE id=1`).Scan(&status); err != nil || status != "active" {
+		t.Errorf("existing supplier status = %q (%v)", status, err)
 	}
 }
 

@@ -49,7 +49,7 @@ var writePerms = map[string]auth.Permission{
 // projection, observations, composition) is written only by the sync.
 var workflowTables = map[string][]string{
 	"reserve-sku": {"sku_reservations", "audit_events"},
-	"supplier":    {"suppliers", "supplier_inventory_items", "audit_events"},
+	"supplier":    {"suppliers", "supplier_inventory_items", "supplier_item_relationships", "audit_events"},
 	// The worker (not a route) writes document_extractions on success.
 	"document-upload": {"documents", "document_jobs", "audit_events"},
 	"document-review": {"document_extractions", "extraction_edits", "audit_events"},
@@ -57,7 +57,10 @@ var workflowTables = map[string][]string{
 
 var allTables = []string{"sync_runs", "catalog_locations", "catalog_products", "catalog_inventory_items", "catalog_variants",
 	"catalog_sku_history", "kit_components", "inventory_observations", "audit_events", "sku_reservations", "suppliers", "supplier_inventory_items",
-	"documents", "document_jobs", "document_extractions", "extraction_edits"}
+	"documents", "document_jobs", "document_extractions", "extraction_edits",
+	// ADR 0010 (M3).
+	"document_resolutions", "document_rejections", "invoices", "invoice_lines", "cost_records", "supplier_aliases",
+	"supplier_item_relationships", "supplier_sku_mappings", "catalog_price_history"}
 
 func TestRoutes_MutationSurface(t *testing.T) {
 	got := map[string]string{}

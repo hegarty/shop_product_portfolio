@@ -1,0 +1,486 @@
+package costs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/hegarty/shop_product_portfolio/internal/documents"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction"
+	"github.com/hegarty/shop_product_portfolio/internal/matching"
+	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
+)
+
+// Dispositions of a draft line.
+const (
+	Matched  = "matched"
+	Excluded = "excluded"
+	Charge   = "charge"
+)
+
+// ApprovableKinds are the document kinds approval accepts in M3.
+var ApprovableKinds = []string{"invoice", "proforma", "revised_invoice", "credit_note"}
+
+// SupplierChoice resolves the draft's supplier: an existing supplier, or a
+// new one created at approval.
+type SupplierChoice struct {
+	SupplierID int64  `json:"supplier_id,omitempty"`
+	CreateName string `json:"create_name,omitempty"`
+}
+
+// LineChoice resolves one draft line.
+type LineChoice struct {
+	Disposition string `json:"disposition"`
+	ItemID      string `json:"inventory_item_id,omitempty"`
+	Num         int    `json:"conv_numerator,omitempty"`
+	Den         int    `json:"conv_denominator,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	ChargeKind  string `json:"charge_kind,omitempty"`
+}
+
+// Conversion of a matched line.
+func (l LineChoice) Conversion() Conversion { return Conversion{Num: l.Num, Den: l.Den} }
+
+// Terms are what approval needs and the draft cannot supply.
+type Terms struct {
+	FXRate              string `json:"fx_rate,omitempty"`
+	FXSource            string `json:"fx_source,omitempty"`
+	FXDate              string `json:"fx_date,omitempty"`
+	SupersedesInvoiceID int64  `json:"supersedes_invoice_id,omitempty"`
+	CreditsInvoiceID    int64  `json:"credits_invoice_id,omitempty"`
+	NotDuplicate        string `json:"not_duplicate_reason,omitempty"`
+}
+
+// Resolution is one stored resolution row.
+type Resolution struct {
+	ID        int64
+	Target    string
+	Value     json.RawMessage
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+// Resolutions are the newest resolution per target.
+type Resolutions struct {
+	Supplier *SupplierChoice
+	Lines    map[int]LineChoice
+	Terms    Terms
+	History  []Resolution // every row, oldest first
+}
+
+var lineTarget = regexp.MustCompile(`^lines\[([0-9]+)\]$`)
+
+func foldResolutions(rows []Resolution) (Resolutions, error) {
+	out := Resolutions{Lines: map[int]LineChoice{}, History: rows}
+	for _, r := range rows {
+		switch r.Target {
+		case "supplier":
+			var s SupplierChoice
+			if err := json.Unmarshal(r.Value, &s); err != nil {
+				return out, err
+			}
+			out.Supplier = &s
+		case "terms":
+			if err := json.Unmarshal(r.Value, &out.Terms); err != nil {
+				return out, err
+			}
+		default:
+			m := lineTarget.FindStringSubmatch(r.Target)
+			if m == nil {
+				return out, fmt.Errorf("costs: unknown resolution target %q", r.Target)
+			}
+			var l LineChoice
+			if err := json.Unmarshal(r.Value, &l); err != nil {
+				return out, err
+			}
+			n, _ := strconv.Atoi(m[1])
+			out.Lines[n] = l
+		}
+	}
+	return out, nil
+}
+
+// InvoiceRef is an approved invoice as approval checks see it.
+type InvoiceRef struct {
+	ID         int64
+	SupplierID int64
+	Number     string
+	Kind       string
+	Date       time.Time
+	Superseded bool // a later invoice supersedes it
+}
+
+// Review is everything the review screen and approval need for a document.
+type Review struct {
+	Document    documents.Document
+	Extraction  documents.Extraction
+	Draft       extraction.Draft // effective: extraction + corrections
+	Changed     map[string]bool
+	Edits       []documents.Edit
+	Resolutions Resolutions
+	// Version identifies exactly what was reviewed (extraction, newest
+	// correction, newest resolution). Approval must name the version the
+	// approver saw.
+	Version string
+	// SupplierID is the resolved existing supplier (0 when unresolved or
+	// to be created); AliasSupplierID is the supplier the draft's name
+	// resolves to by alias, for preselection.
+	SupplierID      int64
+	AliasSupplierID int64
+	Suggestions     []matching.Suggestion // per draft line
+	Duplicates      []InvoiceRef          // approved, same supplier and number
+	Checks          []extraction.Check    // extraction checks + approval checks
+	Invoice         *Invoice              // set once approved
+	Rejection       *Rejection
+	index           *matching.Index
+	supplierTaken   bool // a create name collides with an existing supplier
+	supersedes      *InvoiceRef
+	credits         *InvoiceRef
+}
+
+// Index is the matching index the review was built with.
+func (r *Review) Index() *matching.Index { return r.index }
+
+// Blocking reports whether approval is refused.
+func (r *Review) Blocking() bool { return extraction.HasBlocking(r.Checks) }
+
+// Rejection is a rejected extraction.
+type Rejection struct {
+	Reason     string
+	RejectedBy string
+	RejectedAt time.Time
+}
+
+// LineOf is the matching view of a draft line.
+func LineOf(l map[string]extraction.Value) matching.Line {
+	return matching.Line{PartNo: l["supplier_part_no"].String(), SKU: l["devmoto_sku"].String(), Description: l["description"].String(),
+		Color: l["color"].String(), Fitment: l["model_fitment"].String(), Size: l["size_or_dimensions"].String()}
+}
+
+// querier is a pool or a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// load builds a Review from q (inside the approval transaction, or not).
+func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, error) {
+	r := &Review{}
+	var err error
+	if r.Document, err = s.Docs.Get(ctx, docID); err != nil {
+		return nil, err
+	}
+	var raw []byte
+	x := &r.Extraction
+	err = q.QueryRow(ctx, `SELECT id, document_id, source, model_id, model_platform, prompt_version, schema_version, detected_kind,
+			raw_output, input_tokens, output_tokens, created_by, created_at
+		FROM document_extractions WHERE tenant_id=$1 AND document_id=$2 ORDER BY id DESC LIMIT 1`, s.Tenant, docID).Scan(
+		&x.ID, &x.DocumentID, &x.Source, &x.ModelID, &x.ModelPlatform, &x.PromptVersion, &x.SchemaVersion, &x.DetectedKind,
+		&raw, &x.InputTokens, &x.OutputTokens, &x.CreatedBy, &x.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, documents.ErrNoExtraction
+	} else if err != nil {
+		return nil, err
+	}
+	x.Raw = raw
+	draft, err := extraction.Decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("costs: stored draft %d: %w", x.ID, err)
+	}
+	erows, err := q.Query(ctx, `SELECT id, path, old_value, new_value, reason, edited_by, edited_at
+		FROM extraction_edits WHERE tenant_id=$1 AND extraction_id=$2 ORDER BY id`, s.Tenant, x.ID)
+	if err != nil {
+		return nil, err
+	}
+	if r.Edits, err = pgx.CollectRows(erows, func(row pgx.CollectableRow) (documents.Edit, error) {
+		var e documents.Edit
+		return e, row.Scan(&e.ID, &e.Path, &e.OldValue, &e.NewValue, &e.Reason, &e.EditedBy, &e.EditedAt)
+	}); err != nil {
+		return nil, err
+	}
+	var cs []extraction.Correction
+	for _, e := range r.Edits {
+		cs = append(cs, extraction.Correction{Path: e.Path, NewValue: e.NewValue})
+	}
+	if r.Draft, r.Changed, err = extraction.Apply(draft, cs); err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT id, target, value, created_by, created_at FROM document_resolutions
+		WHERE tenant_id=$1 AND extraction_id=$2 ORDER BY id`, s.Tenant, r.Extraction.ID)
+	if err != nil {
+		return nil, err
+	}
+	hist, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Resolution, error) {
+		var x Resolution
+		return x, row.Scan(&x.ID, &x.Target, &x.Value, &x.CreatedBy, &x.CreatedAt)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if r.Resolutions, err = foldResolutions(hist); err != nil {
+		return nil, err
+	}
+	var lastEdit, lastRes int64
+	if len(r.Edits) > 0 {
+		lastEdit = r.Edits[len(r.Edits)-1].ID
+	}
+	if len(hist) > 0 {
+		lastRes = hist[len(hist)-1].ID
+	}
+	r.Version = fmt.Sprintf("x%d.e%d.r%d", x.ID, lastEdit, lastRes)
+	var rej Rejection
+	err = q.QueryRow(ctx, `SELECT reason, rejected_by, rejected_at FROM document_rejections WHERE tenant_id=$1 AND extraction_id=$2`,
+		s.Tenant, r.Extraction.ID).Scan(&rej.Reason, &rej.RejectedBy, &rej.RejectedAt)
+	if err == nil {
+		r.Rejection = &rej
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if inv, err := s.invoiceByExtraction(ctx, q, r.Extraction.ID); err == nil {
+		r.Invoice = &inv
+	} else if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+
+	// Supplier: the choice, else the alias of the draft's name.
+	if err := q.QueryRow(ctx, `SELECT supplier_id FROM supplier_aliases WHERE tenant_id=$1 AND alias_key=$2`,
+		s.Tenant, matching.AliasKey(r.Draft.Supplier["name"].String())).Scan(&r.AliasSupplierID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if c := r.Resolutions.Supplier; c != nil {
+		if c.SupplierID != 0 {
+			var ok bool
+			if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM suppliers WHERE tenant_id=$1 AND id=$2)`, s.Tenant, c.SupplierID).Scan(&ok); err != nil {
+				return nil, err
+			}
+			if ok {
+				r.SupplierID = c.SupplierID
+			}
+		} else if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM suppliers WHERE tenant_id=$1 AND name_key=$2)`,
+			s.Tenant, suppliers.NameKey(c.CreateName)).Scan(&r.supplierTaken); err != nil {
+			return nil, err
+		}
+	}
+
+	if r.index, err = s.index(ctx, q); err != nil {
+		return nil, err
+	}
+	r.Suggestions = make([]matching.Suggestion, len(r.Draft.Lines))
+	for i, l := range r.Draft.Lines {
+		r.Suggestions[i] = r.index.Suggest(r.SupplierID, LineOf(l))
+	}
+
+	if r.SupplierID != 0 {
+		if num := matching.Key(r.Draft.Header["invoice_number"].String()); num != "" {
+			if r.Duplicates, err = s.invoiceRefs(ctx, q, `i.supplier_id=$2 AND i.number_key=$3`, r.SupplierID, num); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, x := range []struct {
+		id  int64
+		out **InvoiceRef
+	}{{r.Resolutions.Terms.SupersedesInvoiceID, &r.supersedes}, {r.Resolutions.Terms.CreditsInvoiceID, &r.credits}} {
+		if x.id == 0 {
+			continue
+		}
+		refs, err := s.invoiceRefs(ctx, q, `i.id=$2`, x.id)
+		if err != nil {
+			return nil, err
+		}
+		if len(refs) == 1 {
+			*x.out = &refs[0]
+		}
+	}
+	r.Checks = Evaluate(r)
+	return r, nil
+}
+
+func (s *Store) invoiceRefs(ctx context.Context, q querier, where string, args ...any) ([]InvoiceRef, error) {
+	rows, err := q.Query(ctx, `SELECT i.id, i.supplier_id, i.supplier_invoice_no, i.kind, i.invoice_date,
+			EXISTS (SELECT 1 FROM invoices n WHERE n.supersedes_invoice_id = i.id)
+		FROM invoices i WHERE i.tenant_id=$1 AND `+where+` ORDER BY i.id`, append([]any{s.Tenant}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (InvoiceRef, error) {
+		var x InvoiceRef
+		return x, row.Scan(&x.ID, &x.SupplierID, &x.Number, &x.Kind, &x.Date, &x.Superseded)
+	})
+}
+
+// index loads every catalog item (with SKU history and options) and every
+// live mapping.
+func (s *Store) index(ctx context.Context, q querier) (*matching.Index, error) {
+	rows, err := q.Query(ctx, `SELECT i.inventory_item_id, COALESCE(v.sku,''), COALESCE(p.title,''), COALESCE(v.title,''), COALESCE(v.options,'[]'::jsonb),
+			i.removed_at IS NOT NULL OR v.removed_at IS NOT NULL,
+			ARRAY(SELECT h.sku FROM catalog_sku_history h WHERE h.tenant_id=i.tenant_id AND h.inventory_item_id=i.inventory_item_id AND h.sku IS NOT NULL)
+		FROM catalog_inventory_items i
+		LEFT JOIN catalog_variants v ON v.tenant_id=i.tenant_id AND v.inventory_item_id=i.inventory_item_id
+		LEFT JOIN catalog_products p ON p.tenant_id=v.tenant_id AND p.product_id=v.product_id
+		WHERE i.tenant_id=$1`, s.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (matching.Item, error) {
+		var it matching.Item
+		var opts []byte
+		if err := row.Scan(&it.ID, &it.SKU, &it.ProductTitle, &it.VariantTitle, &opts, &it.Removed, &it.HistoricalSKUs); err != nil {
+			return it, err
+		}
+		var o []struct{ Name, Value string }
+		_ = json.Unmarshal(opts, &o)
+		it.Options = map[string]string{}
+		for _, x := range o {
+			it.Options[x.Name] = x.Value
+		}
+		return it, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	mrows, err := q.Query(ctx, `SELECT id, supplier_id, match_key, signature, inventory_item_id, conv_numerator, conv_denominator
+		FROM supplier_sku_mappings WHERE tenant_id=$1 AND retired_at IS NULL`, s.Tenant)
+	if err != nil {
+		return nil, err
+	}
+	maps, err := pgx.CollectRows(mrows, func(row pgx.CollectableRow) (matching.Mapping, error) {
+		var m matching.Mapping
+		return m, row.Scan(&m.ID, &m.SupplierID, &m.MatchKey, &m.Signature, &m.ItemID, &m.Numerator, &m.Denominator)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return matching.NewIndex(items, maps), nil
+}
+
+// Evaluate is every check approval applies: the extraction checks (ADR
+// 0009) and the approval checks (ADR 0010). It is pure over the review.
+func Evaluate(r *Review) []extraction.Check {
+	out := extraction.Run(r.Draft)
+	add := func(name, path, format string, a ...any) {
+		out = append(out, extraction.Check{Name: name, Severity: extraction.Blocking, Path: path, Message: fmt.Sprintf(format, a...)})
+	}
+	pass := func(name, format string, a ...any) {
+		out = append(out, extraction.Check{Name: name, Severity: extraction.Passed, Message: fmt.Sprintf(format, a...)})
+	}
+	d, res := r.Draft, r.Resolutions
+
+	if r.Rejection != nil {
+		add("state", "", "this extraction was rejected")
+	}
+	switch c := res.Supplier; {
+	case c == nil:
+		add("supplier", "", "choose the supplier, or create it")
+	case c.SupplierID != 0 && r.SupplierID == 0:
+		add("supplier", "", "the chosen supplier no longer exists")
+	case c.SupplierID == 0 && r.supplierTaken:
+		add("supplier", "", "a supplier named %q already exists: choose it instead", c.CreateName)
+	default:
+		pass("supplier", "supplier resolved")
+	}
+
+	if !slices.Contains(ApprovableKinds, d.Document.Kind) {
+		add("kind", "document.kind", "a %s cannot be approved in this milestone (approvable: %s)", d.Document.Kind, strings.Join(ApprovableKinds, ", "))
+	}
+	if v := d.Header["invoice_date"]; v.Presence != "missing" {
+		if _, ok := ParseDate(v.String()); !ok {
+			add("date", "header.invoice_date", "invoice date %q is not an unambiguous date: correct it to YYYY-MM-DD", v.String())
+		}
+	}
+	cur := ""
+	if v := d.Header["currency"]; v.Presence != "missing" {
+		var ok bool
+		if cur, ok = Currency(v.String()); !ok {
+			add("currency", "header.currency", "currency %q is not an ISO code: correct it (for example USD)", v.String())
+		}
+	}
+	if cur != "" && cur != ShopCurrency {
+		t := res.Terms
+		rate, ok := Amount(t.FXRate)
+		_, dok := ParseDate(t.FXDate)
+		switch {
+		case !ok || rate.Sign() <= 0:
+			add("fx", "", "the invoice is in %s: enter the rate to %s (owner decision B9)", cur, ShopCurrency)
+		case strings.TrimSpace(t.FXSource) == "" || !dok:
+			add("fx", "", "enter the exchange rate's source and date (YYYY-MM-DD)")
+		default:
+			pass("fx", "exchange rate %s %s→%s recorded", t.FXRate, cur, ShopCurrency)
+		}
+	}
+
+	resolved := 0
+	for i, l := range d.Lines {
+		at := fmt.Sprintf("lines[%d]", i)
+		c, ok := res.Lines[i]
+		if !ok {
+			add("line", at, "line %d is not resolved: match it, exclude it or mark it a charge", i+1)
+			continue
+		}
+		resolved++
+		if c.Disposition != Matched {
+			continue
+		}
+		if q, ok := Quantity(l["quantity"].String()); !ok || q.Sign() <= 0 {
+			add("line", at+".quantity", "line %d: a matched line needs a quantity above zero", i+1)
+		}
+		if !c.Conversion().Valid() {
+			add("conversion", at, "line %d: enter the conversion (inventory units per purchase unit)", i+1)
+		}
+		for _, msg := range r.index.Conflicts(c.ItemID, LineOf(l)) {
+			add("conflict", at, "line %d: %s", i+1, msg)
+		}
+	}
+	if len(d.Lines) > 0 && resolved == len(d.Lines) {
+		pass("line", "every line is resolved")
+	}
+
+	t := res.Terms
+	open := 0
+	for _, dup := range r.Duplicates {
+		if !dup.Superseded && dup.ID != t.SupersedesInvoiceID {
+			open++
+		}
+	}
+	if open > 0 && strings.TrimSpace(t.NotDuplicate) == "" {
+		add("duplicate", "", "invoice %s from this supplier was already approved: mark this one as superseding it, or say why it is not a duplicate",
+			d.Header["invoice_number"].String())
+	}
+	if t.SupersedesInvoiceID != 0 {
+		switch s := r.supersedes; {
+		case s == nil:
+			add("supersedes", "", "the invoice this one supersedes (#%d) does not exist", t.SupersedesInvoiceID)
+		case s.SupplierID != r.SupplierID:
+			add("supersedes", "", "invoice #%d is from another supplier", s.ID)
+		case s.Superseded:
+			add("supersedes", "", "invoice #%d is already superseded", s.ID)
+		}
+	}
+	if d.Document.Kind == "credit_note" {
+		switch c := r.credits; {
+		case t.CreditsInvoiceID == 0:
+			add("credit", "", "choose the invoice this credit note adjusts")
+		case c == nil:
+			add("credit", "", "invoice #%d does not exist", t.CreditsInvoiceID)
+		case c.SupplierID != r.SupplierID:
+			add("credit", "", "invoice #%d is from another supplier", c.ID)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i].Severity) < rank(out[j].Severity) })
+	return out
+}
+
+func rank(s extraction.Severity) int {
+	return map[extraction.Severity]int{extraction.Blocking: 0, extraction.Warning: 1, extraction.Info: 2, extraction.Passed: 3}[s]
+}

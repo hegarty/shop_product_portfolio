@@ -32,11 +32,19 @@ const MethodVersion = "checks-v1"
 
 var moneyJunk = regexp.MustCompile(`(?i)(US\$|USD|US|\$|€|£|¥|RMB|CNY|EUR|GBP|,|\s)`)
 
+// decimalComma is a comma used as the decimal mark ("12,5", "1.234,50").
+// Such amounts are refused rather than misread as thousands.
+var decimalComma = regexp.MustCompile(`,\d{1,2}\)?$|\.\d{3},`)
+
 // ParseAmount reads a printed amount exactly: currency symbols and codes,
 // thousands separators and spaces are dropped; "(12.50)" and "-12.50" are
-// negative. ok=false for anything else: never a guess, never zero.
+// negative. A decimal comma ("1.234,50") is refused. ok=false for anything
+// else: never a guess, never zero.
 func ParseAmount(s string) (*big.Rat, int, bool) {
 	t := strings.TrimSpace(s)
+	if decimalComma.MatchString(t) {
+		return nil, 0, false
+	}
 	neg := false
 	if strings.HasPrefix(t, "(") && strings.HasSuffix(t, ")") {
 		neg, t = true, t[1:len(t)-1]
@@ -65,6 +73,9 @@ func ParseAmount(s string) (*big.Rat, int, bool) {
 // ParseQuantity reads a printed quantity: a plain non-negative decimal
 // (thousands separators allowed). "Black 80" is not a quantity.
 func ParseQuantity(s string) (*big.Rat, bool) {
+	if decimalComma.MatchString(strings.TrimSpace(s)) {
+		return nil, false
+	}
 	t := strings.ReplaceAll(strings.TrimSpace(s), ",", "")
 	if t == "" || strings.ContainsAny(t, "+-eE/ ") {
 		return nil, false
@@ -98,8 +109,12 @@ func Run(d Draft) []Check {
 			add("presence", Warning, f, "%s is %s, not printed; confirm it", f, v.Presence)
 		}
 	}
-	if d.Document.Kind == "proforma" || d.Document.Kind == "quote" || d.Document.Kind == "order_confirmation" {
-		add("document_kind", Warning, "document.kind", "document is a %s, not a final invoice: its costs can only be provisional", d.Document.Kind)
+	switch d.Document.Kind {
+	case "proforma":
+		// Owner decision B2 (2026-12-27): a proforma's costs are approved like an invoice's.
+		add("document_kind", Info, "document.kind", "document is a proforma: approving it records its costs; a later commercial invoice should supersede it")
+	case "quote", "order_confirmation", "other":
+		add("document_kind", Warning, "document.kind", "document is a %s: it cannot be approved into costs; correct the kind if it is an invoice", d.Document.Kind)
 	}
 
 	// Lines: the line total is authoritative. A difference from qty × printed

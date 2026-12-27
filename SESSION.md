@@ -3,7 +3,49 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-22** (extraction on Nova 2 Lite merged, IAM applied and promoted; Keycloak 26.8.4 for CVE-2026-127227 promoted to staging and prod; cluster down, so neither is running yet).
+**Last updated: 2026-12-27** (M3 started: ADR 0010 accepted; approval core built on `feat/m3-approval-core`. Extraction runs on Claude Sonnet 5.6 through the management account; first production extraction succeeded after a trust-policy fix).
+
+## M3: invoice approval and costs (ADR 0010, accepted 2026-12-27)
+- **Owner decisions (2026-12-27):**
+  - B1, B3, B4, B6, B9 and B12: the proposed defaults;
+  - **B2: a proforma is approved like an invoice** (not provisional);
+  - all of M3 in one milestone.
+
+  Recorded in shop_docs#29. ADR in #39.
+- **PR 1, approval core** (`feat/m3-approval-core`):
+  - migration 0005;
+  - `internal/matching`: the ladder and keys;
+  - `internal/costs`: resolve, approve, reject, correct and reads, with exact
+    arithmetic;
+  - supplier aliases and effective-dated relationships; workflow 2's attach now opens
+    a relationship.
+  - **Change from the ADR draft:** no `btree_gist`. Instead, partial unique indexes on
+    open rows, plus a close-once trigger on relationships and mappings. The ADR is
+    updated to match.
+  - **Bug found and fixed:** `extraction.ParseAmount` read `1.234,50` as 1.2345. Decimal
+    commas are now refused everywhere.
+- **`make verify` (2026-12-27): PASS.** New acceptance rows I1–I11 and F1 (backfill).
+- **Still to build:**
+  - PR 2: review and approval routes and UI, roles (`cost_approver`), surface tests,
+    browser test;
+  - PR 3: catalog Unit Cost precedence, Financials section, price history in the sync;
+  - Keycloak: the `cost_approver` role and the `devmoto-cost-approvers` group (hand-off).
+
+## Extraction model and access (2026-12-24 to 2026-12-27)
+- **Model comparison on the first real invoice (owner's file, kept out of Git):** Nova 2
+  Lite misread it. Claude Sonnet 5.5 and 5.6 read all 42 lines and passed the checks.
+- **Member accounts are refused Anthropic models** ("not available for this account";
+  an AWS Support case is the owner's to raise). The management account can invoke them.
+- **Owner decision:** extraction calls Bedrock through a role in the management account
+  (ADR 0009 amendment 2026-12-24).
+  - PRs: landingzone#4, eks-prod#49, #37 and eks-prod-gitops#23, all merged and applied.
+- **2026-12-27: first production extraction failed** with `rejected_AccessDenied` on the
+  AssumeRole.
+  - Cause: `eks-lifecycle up` recreates the pod role, and a trust policy that names a
+    role is bound to that role's unique ID.
+  - Fix, landingzone#5 (merged and applied): trust the eks-prod account and pin the
+    role with an `aws:PrincipalArn` condition.
+  - The operator retry then extracted (16.5 s, 4 lines).
 
 ## Cost intelligence (ADR-0020 accepted 2026-12-17; M2 built 2026-12-18)
 - **Proposal and decision:** shop_docs PR #28 (merged) — `docs/cost-intelligence/`

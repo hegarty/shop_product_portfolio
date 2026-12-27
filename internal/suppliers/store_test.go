@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
@@ -115,5 +116,70 @@ func TestSuppliers_LinkSurvivesSKUAndTitleChange(t *testing.T) {
 	}
 	if items[0].InventoryItemID != fixtures.ItemPegBlack || items[0].SKU != "PEG-UB-BK-V2" || items[0].ProductTitle != "Foot Pegs (Gen 2)" {
 		t.Fatalf("link did not follow the stable ID: %+v", items[0])
+	}
+}
+
+// TestRelationships_PreferSwitchKeepsHistory: attaching opens a
+// relationship; preferring a supplier un-prefers the previous one without
+// ending it; every change closes a row and inserts a successor, so the
+// full history stays; at most one preferred supplier per item.
+func TestRelationships_PreferSwitchKeepsHistory(t *testing.T) {
+	e, st := setup(t)
+	ctx := context.Background()
+	a, _, _ := st.Create(ctx, suppliers.CreateRequest{Name: "Supplier A", IdempotencyKey: "a", Actor: "op"})
+	b, _, _ := st.Create(ctx, suppliers.CreateRequest{Name: "Supplier B", IdempotencyKey: "b", Actor: "op"})
+	if _, _, err := st.Attach(ctx, a.ID, []string{fixtures.ItemBracket}, "op"); err != nil {
+		t.Fatal(err)
+	}
+	rels, _ := st.ItemRelationships(ctx, fixtures.ItemBracket)
+	if len(rels) != 1 || !rels[0].Open() || rels[0].Preferred {
+		t.Fatalf("attach should open a non-preferred relationship: %+v", rels)
+	}
+	if err := st.SetRelationship(ctx, a.ID, fixtures.ItemBracket, suppliers.Prefer, "op"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetRelationship(ctx, a.ID, fixtures.ItemBracket, suppliers.Prefer, "op"); !errors.Is(err, suppliers.ErrAlreadyPreferred) {
+		t.Errorf("prefer twice: %v", err)
+	}
+	e.Clock.Advance(48 * time.Hour)
+	if err := st.SetRelationship(ctx, b.ID, fixtures.ItemBracket, suppliers.Prefer, "op"); err != nil {
+		t.Fatal(err)
+	}
+	rels, _ = st.ItemRelationships(ctx, fixtures.ItemBracket)
+	var openPreferred, openA, closed int
+	for _, r := range rels {
+		switch {
+		case r.Open() && r.Preferred:
+			openPreferred++
+			if r.SupplierID != b.ID {
+				t.Errorf("preferred supplier = %d, want B", r.SupplierID)
+			}
+		case r.Open() && r.SupplierID == a.ID:
+			openA++
+		case !r.Open():
+			closed++
+		}
+	}
+	if openPreferred != 1 || openA != 1 || closed != 2 {
+		t.Errorf("open preferred=%d, open A=%d, closed=%d (want 1, 1, 2): %+v", openPreferred, openA, closed, rels)
+	}
+	if err := st.SetRelationship(ctx, a.ID, fixtures.ItemBracket, suppliers.End, "op"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetRelationship(ctx, a.ID, fixtures.ItemBracket, suppliers.End, "op"); !errors.Is(err, suppliers.ErrNoRelationship) {
+		t.Errorf("end twice: %v", err)
+	}
+	if err := st.SetRelationship(ctx, a.ID, "gid://shopify/InventoryItem/404", suppliers.Prefer, "op"); !errors.Is(err, suppliers.ErrUnknownItems) {
+		t.Errorf("unknown item: %v", err)
+	}
+	// Aliases: one name, one supplier.
+	if added, err := st.AddAlias(ctx, a.ID, "Supplier A Co., Ltd.", "op"); err != nil || !added {
+		t.Fatalf("alias: %v %v", added, err)
+	}
+	if _, err := st.AddAlias(ctx, b.ID, "SUPPLIER A CO LTD", "op"); !errors.Is(err, suppliers.ErrAliasTaken) {
+		t.Errorf("alias of another supplier: %v", err)
+	}
+	if added, _ := st.AddAlias(ctx, a.ID, "supplier a", "op"); added {
+		t.Error("an existing alias was added again")
 	}
 }
