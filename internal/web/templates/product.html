@@ -16,7 +16,7 @@
     <dt>Variant ID</dt><dd><code>{{.VariantID}}</code></dd>
     <dt>Inventory item</dt><dd><a href="/inventory-items/{{num .InventoryItemID}}" data-testid="item-link"><code>{{.InventoryItemID}}</code></a> {{if not .Tracked}}<span class="badge">untracked</span>{{end}}</dd>
     <dt>Price</dt><dd data-testid="price">{{if .Price}}{{.Price}} {{.PriceCur}}{{else}}—{{end}}</dd>
-    {{if $fin}}<dt>Unit cost</dt><dd data-testid="cost">{{if .Cost}}{{.Cost}} {{.CostCur}} <span class="muted">({{.CostSource}})</span>{{else}}<span class="badge warn">missing — no trusted cost source</span>{{end}}</dd>
+    {{if $fin}}<dt>Unit cost</dt><dd data-testid="cost" data-source="{{.CostStatus}}">{{if .Cost}}{{.Cost}} {{.CostCur}} <span class="badge {{if eq .CostStatus "shopify_unverified"}}warn{{end}}" data-testid="cost-source">{{if eq .CostStatus "approved"}}approved{{else}}Shopify, unverified{{end}}</span> <span class="muted">({{.CostSource}})</span>{{else}}<span class="badge warn">missing — no trusted cost source</span>{{end}}</dd>
     <dt>Est. unit gross profit</dt><dd data-testid="margin">{{.MarginLabel}}</dd>
     {{else}}<dt>Unit cost</dt><dd data-testid="cost-restricted" class="muted">restricted — needs the finance viewer role</dd>{{end}}
     <dt>Suppliers</dt><dd data-testid="variant-suppliers">{{range .Suppliers}}<a href="/suppliers/{{.ID}}">{{.Name}}</a>; {{else}}none linked{{end}}</dd>

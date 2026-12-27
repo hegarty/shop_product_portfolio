@@ -5,6 +5,37 @@
 <p class="muted">Inventory item <code>{{.Item.InventoryItemID}}</code>{{if .Item.Removed}} · <span class="badge warn">no longer in Shopify</span>{{end}}</p>
 <p>Suppliers: {{range .Suppliers}}<a href="/suppliers/{{.ID}}">{{.Name}}</a>; {{else}}none linked{{end}}</p>
 
+{{with .Financials}}
+<h2 id="financials">Financials</h2>
+<dl class="grid" data-testid="financials">
+  <dt>Unit cost</dt><dd data-testid="item-cost" data-source="{{.Cost.Source}}">{{if .Cost.Value}}<strong>{{.CostDisplay}} {{.Cost.Currency}}</strong> <span class="badge {{if eq .Cost.Source "shopify_unverified"}}warn{{end}}">{{if eq .Cost.Source "approved"}}approved{{else}}Shopify, unverified{{end}}</span> <span class="muted">{{.CostLabel}}</span>{{else}}<span class="badge warn">missing — no trusted cost source</span>{{end}}</dd>
+  {{with .Current}}<dt>How it was computed</dt><dd data-testid="cost-inputs">line {{.LinePosition}} of <a href="/documents/{{.DocumentID}}#approve">invoice {{.InvoiceNo}}</a>: {{.LineTotal}} {{.Currency}}{{with .FXRate}} × {{.}} (rate to USD){{end}} ÷ ({{.PurchaseQty}} × {{.Conv}} = {{.InventoryQty}} units) = {{.Display}} {{.ShopCurrency}} · method {{.MethodVersion}} · approved by {{.ApprovedBy}} {{when .ApprovedAt}}</dd>{{end}}
+  <dt>Price</dt><dd>{{if .Price}}{{.Price}} {{.PriceCur}}{{else}}—{{end}}</dd>
+  <dt>Est. unit gross profit</dt><dd data-testid="item-margin">{{.MarginLabel}}</dd>
+</dl>
+<h3>Cost history</h3>
+<table data-testid="cost-history" class="dense">
+  <thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Unit cost</th><th>Record</th></tr></thead>
+  <tbody>{{range .History}}<tr data-testid="cost-history-row" data-current="{{.Current}}"><td>{{.EffectiveDate.Format "2006-01-02"}}</td><td><a href="/suppliers/{{.SupplierID}}">{{.SupplierName}}</a></td>
+    <td><a href="/documents/{{.DocumentID}}#approve">{{.InvoiceNo}}</a> line {{.LinePosition}}</td><td>{{.Display}} {{.ShopCurrency}}</td>
+    <td>#{{.ID}} {{.Kind}}{{with .Reason}} — {{.}}{{end}}{{if .Current}} <span class="badge">current</span>{{else}} <span class="muted">superseded by #{{.SupersededBy}}</span>{{end}}</td></tr>
+  {{else}}<tr><td colspan="5">No approved costs yet.</td></tr>{{end}}</tbody>
+</table>
+<h3>Suppliers over time</h3>
+<table data-testid="item-relationships" class="dense">
+  <thead><tr><th>Supplier</th><th>Preferred</th><th>From</th><th>To</th></tr></thead>
+  <tbody>{{range .Relationships}}<tr><td><a href="/suppliers/{{.SupplierID}}">{{.SupplierName}}</a></td><td>{{if .Preferred}}<span class="badge">preferred</span>{{end}}</td>
+    <td>{{.EffectiveFrom.Format "2006-01-02"}}</td><td>{{with .EffectiveTo}}{{.Format "2006-01-02"}}{{else}}open{{end}}</td></tr>
+  {{else}}<tr><td colspan="4">No supplier relationships.</td></tr>{{end}}</tbody>
+</table>
+<h3>Price history</h3>
+<table data-testid="price-history" class="dense">
+  <thead><tr><th>Observed</th><th>Price</th><th>Shopify cost</th></tr></thead>
+  <tbody>{{range .Prices}}<tr><td>{{when .ObservedAt}}</td><td>{{if .Price}}{{.Price}} {{.PriceCur}}{{else}}—{{end}}</td><td>{{if .Cost}}{{.Cost}} {{.CostCur}}{{else}}—{{end}}</td></tr>
+  {{else}}<tr><td colspan="3">No prices recorded yet.</td></tr>{{end}}</tbody>
+</table>
+{{end}}
+
 <h2>Current stock by location</h2>
 <p class="muted">On hand is what is physically present; available to promise is what Shopify will sell. "No data" means the source never reported it — it is not zero.</p>
 <table data-testid="levels">

@@ -70,8 +70,8 @@
 {{end}}{{end}}
 {{define "pager"}}
 <nav class="pager">
-  {{if gt .Page 1}}<a href="{{.Base}}?page={{add .Page -1}}" data-testid="prev-page">← Previous</a>{{end}}
+  {{if gt .Page 1}}<a href="{{.Base}}{{.Sep}}page={{add .Page -1}}" data-testid="prev-page">← Previous</a>{{end}}
   <span>Page {{.Page}} of {{.Pages}}</span>
-  {{if lt .Page .Pages}}<a href="{{.Base}}?page={{add .Page 1}}" data-testid="next-page">Next →</a>{{end}}
+  {{if lt .Page .Pages}}<a href="{{.Base}}{{.Sep}}page={{add .Page 1}}" data-testid="next-page">Next →</a>{{end}}
 </nav>
 {{end}}
