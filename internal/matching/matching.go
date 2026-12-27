@@ -115,6 +115,35 @@ func (ix *Index) Item(id string) (Item, bool) {
 	return it, ok
 }
 
+// Items returns every indexed item, ordered by product title, variant
+// title and ID.
+func (ix *Index) Items() []Item {
+	out := make([]Item, 0, len(ix.order))
+	for _, id := range ix.order {
+		out = append(out, ix.items[id])
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.ProductTitle != b.ProductTitle {
+			return strings.ToLower(a.ProductTitle) < strings.ToLower(b.ProductTitle)
+		}
+		return a.VariantTitle < b.VariantTitle
+	})
+	return out
+}
+
+// ByCurrentSKU returns the active items whose current SKU has this
+// comparison key (what a reviewer types to pick an item).
+func (ix *Index) ByCurrentSKU(sku string) []string {
+	var out []string
+	for _, id := range ix.bySKUKey[skuguide.Key(sku)] {
+		if it := ix.items[id]; skuguide.Key(it.SKU) == skuguide.Key(sku) && !it.Removed {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // BySKU returns the items whose current or historical SKU has this
 // comparison key.
 func (ix *Index) BySKU(sku string) []string { return ix.bySKUKey[skuguide.Key(sku)] }

@@ -17,13 +17,14 @@ import (
 )
 
 // Financial documents (milestone M2; docs/adr/0009-financial-documents.md).
-// Uploads and corrections create drafts only; no route here creates a cost.
+// Uploads and corrections create drafts only; costs are created only by
+// approval (approval.go, ADR 0010).
 
 func (s *Server) documentRoutes() []Route {
 	if !s.FinanceEnabled {
 		return nil
 	}
-	return []Route{
+	return append([]Route{
 		{Method: "GET", Pattern: "/documents", Perm: auth.FinanceRead, handle: s.documentList},
 		{Method: "GET", Pattern: "/documents/new", Perm: auth.DocumentUpload, handle: s.documentForm},
 		{Method: "POST", Pattern: "/documents", Perm: auth.DocumentUpload, Write: WriteOperator, Workflow: "document-upload",
@@ -33,7 +34,7 @@ func (s *Server) documentRoutes() []Route {
 		{Method: "POST", Pattern: "/documents/{id}/retry", Perm: auth.DocumentUpload, Write: WriteOperator, Workflow: "document-upload", handle: s.documentRetry},
 		{Method: "POST", Pattern: "/documents/{id}/manual", Perm: auth.CostReview, Write: WriteOperator, Workflow: "document-review", handle: s.documentManual},
 		{Method: "POST", Pattern: "/documents/{id}/corrections", Perm: auth.CostReview, Write: WriteOperator, Workflow: "document-review", handle: s.documentCorrect},
-	}
+	}, s.approvalRoutes()...)
 }
 
 func docID(r *http.Request) (int64, bool) {
@@ -122,41 +123,32 @@ func (s *Server) documentDetail(w http.ResponseWriter, r *http.Request, sess *au
 		"CorrectPath": r.URL.Query().Get("path"),
 		"Headers":     extraction.HeaderFields, "SupplierFields": extraction.SupplierFields, "LineFields": extraction.LineFields,
 		"DocumentKinds": extraction.DocumentKinds, "ChargeKinds": extraction.ChargeKinds}
-	x, err := s.Documents.LatestExtraction(r.Context(), id)
-	if err != nil && !errors.Is(err, documents.ErrNoExtraction) {
+	data["Approved"] = r.URL.Query().Get("approved") == "1"
+	data["ApprovalError"], data["ApprovalSaved"] = r.URL.Query().Get("aerror"), r.URL.Query().Get("asaved")
+	rv, err := s.Costs.Review(r.Context(), id)
+	switch {
+	case errors.Is(err, documents.ErrNoExtraction):
+	case err != nil:
 		s.internal(w, r, sess, err)
 		return
-	}
-	if err == nil {
-		draft, derr := extraction.Decode(x.Raw)
-		edits, eerr := s.Documents.Edits(r.Context(), x.ID)
-		if derr != nil || eerr != nil {
-			s.internal(w, r, sess, errors.Join(derr, eerr))
-			return
-		}
-		var cs []extraction.Correction
-		for _, e := range edits {
-			cs = append(cs, extraction.Correction{Path: e.Path, NewValue: e.NewValue})
-		}
-		eff, changed, aerr := extraction.Apply(draft, cs)
-		if aerr != nil {
-			s.internal(w, r, sess, aerr)
-			return
-		}
-		lines := make([]reviewLine, len(eff.Lines))
-		for i, l := range eff.Lines {
+	default:
+		lines := make([]reviewLine, len(rv.Draft.Lines))
+		for i, l := range rv.Draft.Lines {
 			lines[i] = reviewLine{Index: i, Values: l}
 		}
-		checks := extraction.Run(eff)
-		data["Extraction"] = x
-		data["Draft"] = eff
+		data["Extraction"] = rv.Extraction
+		data["Draft"] = rv.Draft
 		data["Lines"] = lines
-		data["Changed"] = changed
-		data["Edits"] = edits
-		data["Checks"] = checks
-		data["Blocking"] = extraction.HasBlocking(checks)
-		data["NextLine"] = len(eff.Lines)
-		data["NextCharge"] = len(eff.Charges)
+		data["Changed"] = rv.Changed
+		data["Edits"] = rv.Edits
+		data["Checks"] = rv.Checks
+		data["Blocking"] = rv.Blocking()
+		data["NextLine"] = len(rv.Draft.Lines)
+		data["NextCharge"] = len(rv.Draft.Charges)
+		if err := s.reviewData(r, sess, rv, data); err != nil {
+			s.internal(w, r, sess, err)
+			return
+		}
 	}
 	s.render(w, r, sess, http.StatusOK, "document", data)
 }

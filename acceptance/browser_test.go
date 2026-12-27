@@ -510,8 +510,9 @@ func TestBrowser_UploadAndReviewDocument(t *testing.T) {
 	if st := u.text(`[data-testid=document-status]`); st != "extracted" {
 		t.Fatalf("status after extraction %q", st)
 	}
-	if !u.has(`[data-testid=no-blocking]`) || len(u.texts(`[data-testid=line]`)) != 6 {
-		t.Fatal("draft not shown with 6 lines and no blocking checks")
+	// Extraction checks pass; approval checks block until the draft is resolved (ADR 0010).
+	if !u.has(`[data-testid=blocking]`) || len(u.texts(`[data-testid=line]`)) != 6 {
+		t.Fatal("draft not shown with 6 lines, blocked until resolved")
 	}
 	if n := u.text(`[data-testid=notes]`); !strings.Contains(n, "disagrees with the colour column") {
 		t.Fatalf("anomaly note %q", n)
@@ -534,6 +535,75 @@ func TestBrowser_UploadAndReviewDocument(t *testing.T) {
 	fv.goTo("/documents/1")
 	if fv.has(`[data-testid=correct-form]`) || !fv.has(`[data-testid=lines]`) {
 		t.Fatal("finance viewer should see the draft without the correction form")
+	}
+}
+
+// TestBrowser_ResolveAndApproveInvoice (ADR 0010): a reviewer resolves the
+// supplier (new) and every line in the browser: exact SKUs are preselected,
+// a SKU-less pack line is matched by hand with its conversion, a sample is
+// excluded. The reviewer cannot approve; an approver does, and sees exact
+// unit costs; the supplier page shows the relationships the invoice opened.
+func TestBrowser_ResolveAndApproveInvoice(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartApp()
+	e.Extracted(extractiontest.ApprovableInvoice("BR-1"), "invoice")
+
+	rv := open(t, app, harness.Reviewer)
+	rv.goTo("/documents/1")
+	if !rv.has(`[data-testid=blocking]`) {
+		t.Fatal("an unresolved draft should block")
+	}
+	rv.pg().MustElement(`[data-testid=supplier-new]`).MustClick()
+	if got := rv.pg().MustElement(`[data-testid=supplier-name]`).MustProperty("value").String(); got != "Example Alloy Parts Co., Ltd." {
+		t.Fatalf("new supplier name prefilled %q", got)
+	}
+	rv.fill(`[data-testid=supplier-name]`, "Example Alloy Parts")
+	rv.clickNav(`[data-testid=supplier-submit]`)
+	if !rv.has(`[data-testid=supplier-resolved]`) {
+		t.Fatal("supplier not resolved")
+	}
+	line := func(i int, sel string) string {
+		return fmt.Sprintf(`[data-testid=resolve-line][data-line="%d"] [data-testid=%s]`, i, sel)
+	}
+	for _, i := range []int{0, 1} {
+		if !rv.has(line(i, "preselected")) {
+			t.Fatalf("line %d: exact SKU not preselected", i+1)
+		}
+		if v := rv.pg().MustElement(line(i, "conv")).MustProperty("value").String(); v != "" {
+			t.Fatalf("line %d: conversion defaulted to %q", i+1, v)
+		}
+		rv.fill(line(i, "conv"), "1")
+	}
+	rv.choose(line(2, "disposition"), "matched")
+	rv.fill(line(2, "item"), "DM-KEYCH-BK")
+	rv.fill(line(2, "conv"), "10")
+	rv.choose(line(3, "disposition"), "excluded")
+	rv.fill(line(3, "reason"), "sample, not stocked")
+	rv.clickNav(`[data-testid=lines-submit]`)
+	if !rv.has(`[data-testid=approval-saved]`) {
+		t.Fatalf("lines not saved: %q", rv.text(`[data-testid=approval-error]`))
+	}
+	if rv.has(`[data-testid=blocking]`) || rv.has(`[data-testid=approve]`) || !rv.has(`[data-testid=needs-approver]`) {
+		t.Fatal("resolved draft: want no blocking checks and no approve button for a reviewer")
+	}
+
+	ap := open(t, app, harness.Approver)
+	ap.goTo("/documents/1")
+	ap.clickNav(`[data-testid=approve]`)
+	if !ap.has(`[data-testid=invoice-approved]`) {
+		t.Fatalf("not approved: %q", ap.text(`[data-testid=approval-error]`))
+	}
+	units := ap.texts(`[data-testid=cost-record] [data-testid=unit-cost]`)
+	if strings.Join(units, " ") != "8.6900 5.0000 1.0000" {
+		t.Fatalf("unit costs %v", units)
+	}
+	ap.clickNav(`[data-testid=invoice-supplier]`)
+	if n := len(ap.texts(`[data-testid=relationship][data-open=true]`)); n != 3 {
+		t.Fatalf("open relationships = %d, want 3", n)
+	}
+	if !strings.Contains(ap.text(`[data-testid=aliases]`), "Example Alloy Parts Co., Ltd.") {
+		t.Fatal("printed name not recorded as an alias")
 	}
 }
 

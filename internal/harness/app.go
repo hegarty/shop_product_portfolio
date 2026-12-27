@@ -35,6 +35,8 @@ const (
 	// Finance roles (M2).
 	FinanceViewer = "finviewer"
 	Reviewer      = "reviewer"
+	// Approver approves invoices into costs (M3).
+	Approver = "approver"
 )
 
 // AuthConfig returns synthetic operators.
@@ -49,7 +51,7 @@ func AuthConfig(t testing.TB) auth.Config {
 	return auth.Config{
 		SessionKey: base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 		Operators: []auth.Operator{op(Viewer, "viewer"), op(Reserver, "sku_reserver"), op(Editor, "supplier_editor"), op(Admin, "admin"),
-			op(FinanceViewer, "finance_viewer"), op(Reviewer, "cost_reviewer")},
+			op(FinanceViewer, "finance_viewer"), op(Reviewer, "cost_reviewer"), op(Approver, "cost_approver")},
 	}
 }
 
@@ -90,7 +92,7 @@ func (e *Env) start(a *auth.Authenticator) *App {
 		Reservations:   &reservations.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
 		Suppliers:      &suppliers.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
 		Log:            slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		FinanceEnabled: true, Documents: e.Docs(),
+		FinanceEnabled: true, Documents: e.Docs(), Costs: e.Costs(),
 	}
 	h, err := srv.Handler()
 	if err != nil {

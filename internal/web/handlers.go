@@ -347,6 +347,25 @@ func (s *Server) supplierDetail(w http.ResponseWriter, r *http.Request, sess *au
 	}
 	q := r.URL.Query()
 	data["Created"], data["Attached"], data["Already"], data["Error"] = q.Get("created") == "true", q.Get("attached"), q.Get("already"), q.Get("error")
+	data["Notice"] = q.Get("notice")
+	if s.FinanceEnabled {
+		// ADR 0010: aliases, relationships over time, approved invoices.
+		if data["Aliases"], err = s.Suppliers.Aliases(r.Context(), id); err != nil {
+			s.internal(w, r, sess, err)
+			return
+		}
+		if data["Relationships"], err = s.Suppliers.Relationships(r.Context(), id); err != nil {
+			s.internal(w, r, sess, err)
+			return
+		}
+		if sess.Operator.Can(auth.FinanceRead) {
+			if data["Invoices"], err = s.Costs.SupplierInvoices(r.Context(), id); err != nil {
+				s.internal(w, r, sess, err)
+				return
+			}
+		}
+		data["Finance"] = true
+	}
 	s.render(w, r, sess, http.StatusOK, "supplier", data)
 }
 
