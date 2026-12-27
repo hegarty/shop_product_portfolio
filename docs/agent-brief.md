@@ -39,9 +39,12 @@ create products in Shopify. **This service never writes to Shopify.**
 | Writer | May write | Guard |
 |---|---|---|
 | Operator workflow 1 — `POST /skus` (role `sku_reserver`/`admin`; in single-operator mode the one operator holds every role) | `sku_reservations`, `audit_events` | route table + `TestRoutes_*` |
-| Operator workflow 2 — `POST /suppliers`, `POST /suppliers/{id}/items` (role `supplier_editor`/`admin`) | `suppliers`, `supplier_inventory_items`, `audit_events` | same |
+| Operator workflow 2 — `POST /suppliers`, `POST /suppliers/{id}/items`, and (ADR 0010) `POST /suppliers/{id}/aliases`, `POST /suppliers/{id}/relationships` (role `supplier_editor`/`cost_approver`/`admin`) | `suppliers`, `supplier_inventory_items`, `supplier_item_relationships`, `supplier_aliases`, `audit_events` | same |
 | Operator workflow 3 — `POST /documents`, `POST /documents/{id}/retry` (role `cost_reviewer`/`admin`) | `documents`, `document_jobs`, `audit_events` (+ S3 object) | same; ADR 0009 |
 | Operator workflow 4 — `POST /documents/{id}/manual`, `POST /documents/{id}/corrections` (role `cost_reviewer`/`admin`) | `document_extractions` (manual draft), `extraction_edits`, `audit_events` | same; ADR 0009 |
+| Operator workflow 5 — `POST /documents/{id}/supplier`, `/lines`, `/terms`: resolve a draft (role `cost_reviewer`/`cost_approver`/`admin`) | `document_resolutions`, `audit_events` | same; ADR 0010 |
+| Operator workflow 6 — `POST /documents/{id}/approve`, `/reject`: approve a resolved draft into costs (role `cost_approver`/`admin`) | `invoices`, `invoice_lines`, `cost_records`, `suppliers`, `supplier_aliases`, `supplier_item_relationships`, `supplier_sku_mappings`, `document_rejections`, `audit_events` | same; ADR 0010 |
+| Operator workflow 7 — `POST /cost-records/{id}/correct` (role `cost_approver`/`admin`) | `cost_records` (superseding row), `supplier_sku_mappings`, `supplier_item_relationships`, `audit_events` | same; ADR 0010 |
 | Extraction worker (`cmd/extract`, Deployment) | `document_jobs`, `document_extractions`, audit; reads S3; calls Claude Sonnet 5.6 on Bedrock (Converse) through a management-account role (ADR 0009 amendment 2026-12-24); Nova 2 Lite is the fallback | internal only, not reachable from HTTP |
 | Catalog sync (`cmd/sync`, CronJob) | catalog projection, observations, kit components, sync runs; reservation status (reconciliation) + audit | internal only, not reachable from HTTP |
 | Migrations (`cmd/migrate`, init container) | schema | advisory lock |
