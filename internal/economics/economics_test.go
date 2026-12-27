@@ -57,3 +57,24 @@ func TestSumKit(t *testing.T) {
 		t.Fatalf("no feed = %+v", k)
 	}
 }
+
+// TestChooseUnitCost: an approved invoice cost wins over Shopify's cost,
+// which is used only when no approved cost exists; nothing is missing-as-zero.
+func TestChooseUnitCost(t *testing.T) {
+	ap, sh := Amount{Value: "8.69", Currency: "USD"}, Amount{Value: "12.50", Currency: "USD"}
+	for _, c := range []struct {
+		approved, shopify Amount
+		want              string
+		value             string
+	}{
+		{ap, sh, SourceApproved, "8.69"},
+		{Amount{}, sh, SourceShopify, "12.50"},
+		{ap, Amount{}, SourceApproved, "8.69"},
+		{Amount{}, Amount{}, SourceMissing, ""},
+	} {
+		got := ChooseUnitCost(c.approved, c.shopify)
+		if got.Source != c.want || got.Value != c.value {
+			t.Errorf("ChooseUnitCost(%v, %v) = %+v, want %s %s", c.approved, c.shopify, got, c.want, c.value)
+		}
+	}
+}

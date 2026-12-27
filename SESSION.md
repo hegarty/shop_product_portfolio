@@ -25,11 +25,26 @@ every session that changes state. Public repo: no store data, no secrets.
   - **Bug found and fixed:** `extraction.ParseAmount` read `1.234,50` as 1.2345. Decimal
     commas are now refused everywhere.
 - **`make verify` (2026-12-27): PASS.** New acceptance rows I1–I11 and F1 (backfill).
-- **Still to build:**
-  - PR 2: review and approval routes and UI, roles (`cost_approver`), surface tests,
-    browser test;
-  - PR 3: catalog Unit Cost precedence, Financials section, price history in the sync;
-  - Keycloak: the `cost_approver` role and the `devmoto-cost-approvers` group (hand-off).
+- **PR 2, review and approval UI** (#41, stacked on #40):
+  - routes and forms;
+  - the `cost:approve` permission and the `cost_approver` role;
+  - the supplier page;
+  - every new write route exercised over HTTP;
+  - a browser test of resolve → approve.
+- **PR 3, catalog side** (`feat/m3-catalog-costs`, stacked on #41):
+  - cost precedence (B3/B4) on product and kit costs;
+  - catalog list coverage, preferred supplier, and filters (missing cost, supplier);
+  - the item page's Financials section;
+  - price history written by the sync.
+- **Keycloak hand-off:** shop_keycloak#8 adds the `cost_approver` role and the
+  `devmoto-cost-approvers` group. The owner merges it and promotes it (staging, then
+  prod).
+- **`make verify` (2026-12-27, after PR 3): PASS.** Acceptance rows I1–I15.
+  `golangci-lint` (latest): 0 issues.
+- **Not verified:**
+  - the deployed flow: the cluster is down, nothing is promoted, and the role isn't in
+    Keycloak yet;
+  - matching quality on real invoices (do it privately, after rollout).
 
 ## Extraction model and access (2026-12-24 to 2026-12-27)
 - **Model comparison on the first real invoice (owner's file, kept out of Git):** Nova 2

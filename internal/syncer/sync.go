@@ -186,6 +186,17 @@ func (s *Syncer) applyCatalog(ctx context.Context, tx pgx.Tx, snap *catalog.Snap
 			if err := recordSKU(ctx, tx, t, ii.ID, v.SKU, at); err != nil {
 				return err
 			}
+			// Price history (ADR 0010): a row whenever the list price or
+			// Shopify's unitCost differs (numerically) from the last row.
+			if _, err := tx.Exec(ctx, `INSERT INTO catalog_price_history (tenant_id, variant_id, inventory_item_id, price, price_currency, unit_cost, unit_cost_currency, observed_at)
+				SELECT $1,$2,$3,$4::numeric,$5,$6::numeric,$7,$8
+				WHERE NOT EXISTS (SELECT 1 FROM (SELECT price, price_currency, unit_cost, unit_cost_currency FROM catalog_price_history
+						WHERE tenant_id=$1 AND variant_id=$2 ORDER BY observed_at DESC, id DESC LIMIT 1) l
+					WHERE l.price IS NOT DISTINCT FROM $4::numeric AND l.price_currency IS NOT DISTINCT FROM $5
+						AND l.unit_cost IS NOT DISTINCT FROM $6::numeric AND l.unit_cost_currency IS NOT DISTINCT FROM $7)`,
+				t, v.ID, ii.ID, price, priceCur, cost, cur, at); err != nil {
+				return fmt.Errorf("syncer: price history %s: %w", v.ID, err)
+			}
 		}
 	}
 	// Anything not seen in this complete snapshot is marked removed (never

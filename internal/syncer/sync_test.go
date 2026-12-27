@@ -173,3 +173,33 @@ func TestSync_NoCompositionFeed(t *testing.T) {
 		}
 	}
 }
+
+// TestSync_RecordsPriceHistory (ADR 0010): the first sync records each
+// variant's price and Shopify cost; a re-sync with nothing changed adds
+// nothing; a price or cost change adds one row for that variant only.
+func TestSync_RecordsPriceHistory(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	first := testenv.Count(t, e.Pool, "catalog_price_history")
+	if first != 9+fixtures.FillerCount {
+		t.Fatalf("first sync recorded %d price rows, want one per variant (%d)", first, 9+fixtures.FillerCount)
+	}
+	e.Sync()
+	if n := testenv.Count(t, e.Pool, "catalog_price_history"); n != first {
+		t.Fatalf("unchanged re-sync added %d rows", n-first)
+	}
+	e.Shop.Update(func(s *catalog.Snapshot) {
+		v := shopifyfake.FindVariant(s, "BRK-UB-CAL-BKT-SV")
+		v.Price = "54.99"
+		v.InventoryItem.UnitCost = &catalog.Money{Amount: "12.5", Currency: "USD"} // same cost, other spelling
+	})
+	e.Sync()
+	if n := testenv.Count(t, e.Pool, "catalog_price_history"); n != first+1 {
+		t.Fatalf("one price change added %d rows, want 1", n-first)
+	}
+	var price string
+	if err := e.Pool.QueryRow(context.Background(), `SELECT price::text FROM catalog_price_history WHERE inventory_item_id=$1 ORDER BY id DESC LIMIT 1`,
+		fixtures.ItemBracket).Scan(&price); err != nil || price != "54.99" {
+		t.Fatalf("latest price %q (%v)", price, err)
+	}
+}

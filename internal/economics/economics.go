@@ -166,3 +166,34 @@ func SumKit(components []Component, available bool) (KitCost, error) {
 	}
 	return out, nil
 }
+
+// Cost sources, in the catalog's precedence (owner decisions B3 and B4,
+// docs/adr/0010-invoice-approval-and-costs.md).
+const (
+	// SourceApproved is the latest approved purchase cost from an invoice
+	// (excludes freight and duty until landed cost exists).
+	SourceApproved = "approved"
+	// SourceShopify is Shopify's unitCost: entered by hand, unverified.
+	SourceShopify = "shopify_unverified"
+	// SourceMissing means no trusted cost source.
+	SourceMissing = "missing"
+)
+
+// UnitCost is the cost the catalog shows for an item and where it came from.
+type UnitCost struct {
+	Amount
+	Source string
+}
+
+// ChooseUnitCost applies the precedence: an approved invoice cost, then
+// Shopify's cost (labelled unverified), else missing. Values are never
+// mixed: the first source present wins whole.
+func ChooseUnitCost(approved, shopify Amount) UnitCost {
+	switch {
+	case approved.Value != "":
+		return UnitCost{Amount: approved, Source: SourceApproved}
+	case shopify.Value != "":
+		return UnitCost{Amount: shopify, Source: SourceShopify}
+	}
+	return UnitCost{Source: SourceMissing}
+}

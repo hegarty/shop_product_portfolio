@@ -2,8 +2,13 @@
 {{define "content"}}{{with .Page}}
 <h1>Catalog</h1>
 <p class="muted">Products, variants and SKUs as Shopify holds them. Create and edit products in Shopify; this view is read-only.</p>
+{{if .Finance}}<form method="get" action="/catalog" class="inline" data-testid="catalog-filter">
+  <label><input type="checkbox" name="cost" value="missing" {{if .Filter.MissingCost}}checked{{end}} data-testid="filter-missing"> missing an approved cost</label>
+  <label>supplier <select name="supplier" data-testid="filter-supplier"><option value="0">any</option>{{range .SupplierOptions}}<option value="{{.ID}}" {{if eq .ID $.Page.Filter.SupplierID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <button type="submit">Filter</button>
+</form>{{end}}
 <table data-testid="catalog-table">
-  <thead><tr><th>Product</th><th>Type</th><th>Variants</th><th>SKUs</th><th>Status</th></tr></thead>
+  <thead><tr><th>Product</th><th>Type</th><th>Variants</th><th>SKUs</th><th>Status</th>{{if .Finance}}<th>Approved costs</th><th>Preferred supplier</th>{{end}}</tr></thead>
   <tbody>
   {{range .Products}}
   <tr data-testid="product-row" data-product="{{num .ID}}">
@@ -12,9 +17,11 @@
     <td>{{.VariantCount}}</td>
     <td class="skus">{{range .SKUs}}{{if .}}<code>{{.}}</code>{{else}}<span class="badge warn">blank SKU</span>{{end}} {{end}}</td>
     <td>{{.Status}}{{if .Removed}} <span class="badge warn">removed from Shopify</span>{{end}}</td>
+    {{if $.Page.Finance}}<td data-testid="approved-costs">{{if .ApprovedVariants}}<span class="badge">{{.ApprovedVariants}} of {{.VariantCount}} approved</span>{{with .LatestCostDate}} <span class="muted">latest {{.Format "2006-01-02"}}</span>{{end}}{{else}}<span class="badge warn">none approved</span>{{end}}</td>
+    <td>{{join .Preferred ", "}}</td>{{end}}
   </tr>
   {{else}}
-  <tr><td colspan="5">No products yet — the catalog sync has not run.</td></tr>
+  <tr><td colspan="7">{{if or .Filter.MissingCost .Filter.SupplierID}}No products match the filter.{{else}}No products yet — the catalog sync has not run.{{end}}</td></tr>
   {{end}}
   </tbody>
 </table>
@@ -22,8 +29,8 @@
 {{end}}{{end}}
 {{define "pager"}}
 <nav class="pager" data-testid="pager">
-  {{if gt .Page 1}}<a href="{{.Base}}?page={{add .Page -1}}" data-testid="prev-page">← Previous</a>{{end}}
+  {{if gt .Page 1}}<a href="{{.Base}}{{.Sep}}page={{add .Page -1}}" data-testid="prev-page">← Previous</a>{{end}}
   <span data-testid="page-indicator">Page {{.Page}} of {{.Pages}}</span> <span class="muted">({{.Total}} total)</span>
-  {{if lt .Page .Pages}}<a href="{{.Base}}?page={{add .Page 1}}" data-testid="next-page">Next →</a>{{end}}
+  {{if lt .Page .Pages}}<a href="{{.Base}}{{.Sep}}page={{add .Page 1}}" data-testid="next-page">Next →</a>{{end}}
 </nav>
 {{end}}

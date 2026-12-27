@@ -10,6 +10,7 @@ import (
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/economics"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
@@ -27,6 +28,7 @@ func pageParam(r *http.Request) int {
 type pager struct {
 	Page, Pages, Total int
 	Base               string
+	Sep                string // "?" or "&": how ?page= joins Base
 }
 
 func newPager(page, total, size int, base string) pager {
@@ -34,19 +36,42 @@ func newPager(page, total, size int, base string) pager {
 	if pages < 1 {
 		pages = 1
 	}
-	return pager{Page: page, Pages: pages, Total: total, Base: base}
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return pager{Page: page, Pages: pages, Total: total, Base: base, Sep: sep}
 }
 
 // ---- catalog ----
 
 func (s *Server) catalogList(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	page := pageParam(r)
-	rows, total, err := s.Catalog.ListProducts(r.Context(), page, s.PageSize)
+	var f catalog.ProductFilter
+	base := "/catalog"
+	fin := s.FinanceEnabled && sess.Operator.Can(auth.FinanceRead)
+	if fin {
+		// Filters (ADR 0010) need cost visibility: they reveal costs.
+		q := r.URL.Query()
+		f.MissingCost = q.Get("cost") == "missing"
+		f.SupplierID, _ = strconv.ParseInt(q.Get("supplier"), 10, 64)
+		if f.MissingCost || f.SupplierID > 0 {
+			base = fmt.Sprintf("/catalog?cost=%s&supplier=%d", url.QueryEscape(q.Get("cost")), f.SupplierID)
+		}
+	}
+	rows, total, err := s.Catalog.ListProductsFiltered(r.Context(), f, page, s.PageSize)
 	if err != nil {
 		s.internal(w, r, sess, err)
 		return
 	}
-	s.render(w, r, sess, http.StatusOK, "catalog", map[string]any{"Products": rows, "Pager": newPager(page, total, s.PageSize, "/catalog")})
+	data := map[string]any{"Products": rows, "Pager": newPager(page, total, s.PageSize, base), "Finance": fin, "Filter": f}
+	if fin {
+		if data["SupplierOptions"], err = s.Suppliers.List(r.Context()); err != nil {
+			s.internal(w, r, sess, err)
+			return
+		}
+	}
+	s.render(w, r, sess, http.StatusOK, "catalog", data)
 }
 
 type variantView struct {
@@ -56,6 +81,7 @@ type variantView struct {
 	Suppliers   []suppliers.Supplier
 	HasBOM      bool
 	CostSource  string
+	CostStatus  string // economics.Source*
 	MarginLabel string
 }
 
@@ -95,22 +121,57 @@ func (s *Server) productDetail(w http.ResponseWriter, r *http.Request, sess *aut
 		s.internal(w, r, sess, err)
 		return
 	}
+	// Cost precedence (ADR 0010, B3/B4) for every variant and kit component.
+	var ids []string
+	for _, v := range p.Variants {
+		ids = append(ids, v.InventoryItemID)
+		for _, c := range v.Components {
+			if c.InventoryItemID != "" {
+				ids = append(ids, c.InventoryItemID)
+			}
+		}
+	}
+	approved, err := s.approvedCosts(r.Context(), ids)
+	if err != nil {
+		s.internal(w, r, sess, err)
+		return
+	}
+	recOf := func(id string) *costs.CostRecord {
+		if c, ok := approved[id]; ok {
+			return &c
+		}
+		return nil
+	}
 	var views []variantView
 	for _, v := range p.Variants {
 		vv := variantView{VariantDetail: v, HasBOM: len(v.Components) > 0}
-		vv.Margin, err = economics.UnitMargin(economics.Amount{Value: v.Price, Currency: v.PriceCur}, economics.Amount{Value: v.Cost, Currency: v.CostCur})
+		unit, label := pickCost(recOf(v.InventoryItemID), economics.Amount{Value: v.Cost, Currency: v.CostCur})
+		vv.CostStatus = unit.Source
+		vv.Margin, err = economics.UnitMargin(economics.Amount{Value: v.Price, Currency: v.PriceCur}, unit.Amount)
 		if err != nil {
 			s.internal(w, r, sess, err)
 			return
 		}
 		vv.MarginLabel = marginLabel(vv.Margin)
-		if v.Cost != "" {
-			vv.CostSource = "Shopify inventory item unit cost, observed " + when(v.CostObservedAt)
+		switch unit.Source {
+		case economics.SourceApproved:
+			vv.Cost, vv.CostCur, vv.CostSource = display(unit.Value), unit.Currency, label
+			if vv.Margin.Status == economics.OK {
+				vv.MarginLabel += " — before freight and duty"
+			}
+		case economics.SourceShopify:
+			vv.CostSource = label + "; observed " + when(v.CostObservedAt)
 		}
 		if vv.HasBOM {
 			comps := make([]economics.Component, 0, len(v.Components))
-			for _, c := range v.Components {
-				comps = append(comps, economics.Component{SKU: c.ComponentSKU, Quantity: c.Quantity, Cost: economics.Amount{Value: c.Cost, Currency: c.CostCur}, Resolved: c.InventoryItemID != ""})
+			vv.Components = append([]catalog.ComponentDetail(nil), v.Components...)
+			for i, c := range vv.Components {
+				cu, _ := pickCost(recOf(c.InventoryItemID), economics.Amount{Value: c.Cost, Currency: c.CostCur})
+				comps = append(comps, economics.Component{SKU: c.ComponentSKU, Quantity: c.Quantity, Cost: cu.Amount, Resolved: c.InventoryItemID != ""})
+				vv.Components[i].Cost, vv.Components[i].CostCur = cu.Value, cu.Currency
+				if cu.Source == economics.SourceApproved {
+					vv.Components[i].Cost = display(cu.Value)
+				}
 			}
 			if vv.KitCost, err = economics.SumKit(comps, true); err != nil {
 				s.internal(w, r, sess, err)
@@ -151,7 +212,12 @@ func (s *Server) itemDetail(w http.ResponseWriter, r *http.Request, sess *auth.S
 		s.internal(w, r, sess, err)
 		return
 	}
-	s.render(w, r, sess, http.StatusOK, "item", map[string]any{"Item": item, "States": states, "History": hist, "Suppliers": sups})
+	data := map[string]any{"Item": item, "States": states, "History": hist, "Suppliers": sups}
+	if err := s.itemFinancials(r, sess, id, data); err != nil {
+		s.internal(w, r, sess, err)
+		return
+	}
+	s.render(w, r, sess, http.StatusOK, "item", data)
 }
 
 // ---- workflow 1: SKU reservation ----

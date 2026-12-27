@@ -28,6 +28,12 @@ type ProductRow struct {
 	HasComposition            bool     // a variant is a kit parent in the authoritative BOM
 	KitByName                 bool     // a variant SKU ends in -KIT (naming only; not proof of a BOM)
 	Removed                   bool
+	// Costs (ADR 0010; shown only to finance roles): variants with a
+	// current approved cost, the latest approved cost date, and the
+	// preferred suppliers of its variants.
+	ApprovedVariants int
+	LatestCostDate   *time.Time
+	Preferred        []string
 }
 
 // Kind classifies a product for display.
@@ -42,37 +48,113 @@ func (p ProductRow) Kind() string {
 	}
 }
 
+// ProductFilter narrows the catalog list.
+type ProductFilter struct {
+	// MissingCost keeps products with an active variant that has no
+	// current approved cost.
+	MissingCost bool
+	// SupplierID keeps products with a variant the supplier has an open
+	// relationship with.
+	SupplierID int64
+}
+
+// currentCost is "this variant's item has a current (not superseded)
+// approved cost record".
+const currentCost = `EXISTS (SELECT 1 FROM cost_records c WHERE c.tenant_id=v.tenant_id AND c.inventory_item_id=v.inventory_item_id
+	AND NOT EXISTS (SELECT 1 FROM cost_records n WHERE n.supersedes_id=c.id))`
+
 // ListProducts returns one page of products ordered by title.
 func (r *Reader) ListProducts(ctx context.Context, page, size int) ([]ProductRow, int, error) {
+	return r.ListProductsFiltered(ctx, ProductFilter{}, page, size)
+}
+
+// ListProductsFiltered returns one page of the products matching f.
+func (r *Reader) ListProductsFiltered(ctx context.Context, f ProductFilter, page, size int) ([]ProductRow, int, error) {
 	if page < 1 {
 		page = 1
 	}
+	where := `p.tenant_id=$1`
+	if f.MissingCost {
+		where += ` AND EXISTS (SELECT 1 FROM catalog_variants v WHERE v.tenant_id=p.tenant_id AND v.product_id=p.product_id AND v.removed_at IS NULL AND NOT ` + currentCost + `)`
+	}
+	if f.SupplierID != 0 {
+		where += ` AND EXISTS (SELECT 1 FROM catalog_variants v JOIN supplier_item_relationships sr ON sr.tenant_id=v.tenant_id AND sr.inventory_item_id=v.inventory_item_id
+			WHERE v.tenant_id=p.tenant_id AND v.product_id=p.product_id AND sr.effective_to IS NULL AND sr.supplier_id=$4)`
+	}
 	var total int
-	if err := r.Pool.QueryRow(ctx, `SELECT count(*) FROM catalog_products WHERE tenant_id=$1`, r.Tenant).Scan(&total); err != nil {
+	if err := r.Pool.QueryRow(ctx, `SELECT count(*) FROM catalog_products p WHERE `+strings.ReplaceAll(where, "$4", "$2"), countArgs(r.Tenant, f)...).Scan(&total); err != nil {
 		return nil, 0, err
+	}
+	args := []any{r.Tenant, size, (page - 1) * size}
+	if f.SupplierID != 0 {
+		args = append(args, f.SupplierID)
 	}
 	rows, err := r.Pool.Query(ctx, `SELECT p.product_id, p.title, p.vendor, p.status, p.removed_at IS NOT NULL,
 		count(v.variant_id) FILTER (WHERE v.removed_at IS NULL),
 		COALESCE(array_agg(COALESCE(v.sku,'') ORDER BY v.position) FILTER (WHERE v.removed_at IS NULL), '{}'),
 		EXISTS (SELECT 1 FROM kit_components k JOIN catalog_variants kv ON kv.tenant_id=k.tenant_id AND kv.inventory_item_id=k.kit_inventory_item_id
 			WHERE k.tenant_id=p.tenant_id AND kv.product_id=p.product_id),
-		bool_or(upper(v.sku) LIKE '%-KIT') FILTER (WHERE v.removed_at IS NULL)
+		bool_or(upper(v.sku) LIKE '%-KIT') FILTER (WHERE v.removed_at IS NULL),
+		count(v.variant_id) FILTER (WHERE v.removed_at IS NULL AND `+currentCost+`),
+		(SELECT max(c.effective_date)::timestamptz FROM cost_records c JOIN catalog_variants cv ON cv.tenant_id=c.tenant_id AND cv.inventory_item_id=c.inventory_item_id
+			WHERE cv.tenant_id=p.tenant_id AND cv.product_id=p.product_id AND NOT EXISTS (SELECT 1 FROM cost_records n WHERE n.supersedes_id=c.id)),
+		COALESCE((SELECT array_agg(DISTINCT s.name ORDER BY s.name) FROM supplier_item_relationships sr JOIN suppliers s ON s.id=sr.supplier_id
+			JOIN catalog_variants sv ON sv.tenant_id=sr.tenant_id AND sv.inventory_item_id=sr.inventory_item_id
+			WHERE sv.tenant_id=p.tenant_id AND sv.product_id=p.product_id AND sr.preferred AND sr.effective_to IS NULL), '{}')
 		FROM catalog_products p LEFT JOIN catalog_variants v ON v.tenant_id=p.tenant_id AND v.product_id=p.product_id
-		WHERE p.tenant_id=$1
+		WHERE `+where+`
 		GROUP BY p.tenant_id, p.product_id
 		ORDER BY lower(p.title), p.product_id
-		LIMIT $2 OFFSET $3`, r.Tenant, size, (page-1)*size)
+		LIMIT $2 OFFSET $3`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ProductRow, error) {
 		var p ProductRow
 		var kitName *bool
-		err := row.Scan(&p.ID, &p.Title, &p.Vendor, &p.Status, &p.Removed, &p.VariantCount, &p.SKUs, &p.HasComposition, &kitName)
+		err := row.Scan(&p.ID, &p.Title, &p.Vendor, &p.Status, &p.Removed, &p.VariantCount, &p.SKUs, &p.HasComposition, &kitName,
+			&p.ApprovedVariants, &p.LatestCostDate, &p.Preferred)
 		p.KitByName = kitName != nil && *kitName
 		return p, err
 	})
 	return out, total, err
+}
+
+func countArgs(tenant string, f ProductFilter) []any {
+	if f.SupplierID != 0 {
+		return []any{tenant, f.SupplierID}
+	}
+	return []any{tenant}
+}
+
+// PricePoint is one recorded price/Shopify-cost observation (ADR 0010).
+type PricePoint struct {
+	Price, PriceCur, Cost, CostCur string
+	ObservedAt                     time.Time
+}
+
+// PriceHistory returns an item's recorded prices, newest first.
+func (r *Reader) PriceHistory(ctx context.Context, itemID string) ([]PricePoint, error) {
+	rows, err := r.Pool.Query(ctx, `SELECT COALESCE(price::text,''), COALESCE(price_currency,''), COALESCE(unit_cost::text,''), COALESCE(unit_cost_currency,''), observed_at
+		FROM catalog_price_history WHERE tenant_id=$1 AND inventory_item_id=$2 ORDER BY observed_at DESC, id DESC`, r.Tenant, itemID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (PricePoint, error) {
+		var p PricePoint
+		return p, row.Scan(&p.Price, &p.PriceCur, &p.Cost, &p.CostCur, &p.ObservedAt)
+	})
+}
+
+// ItemPricing returns an item's current list price and Shopify cost.
+func (r *Reader) ItemPricing(ctx context.Context, itemID string) (price, priceCur, cost, costCur string, err error) {
+	err = r.Pool.QueryRow(ctx, `SELECT COALESCE(v.price::text,''), COALESCE(v.price_currency,''), COALESCE(i.unit_cost::text,''), COALESCE(i.unit_cost_currency,'')
+		FROM catalog_inventory_items i LEFT JOIN catalog_variants v ON v.tenant_id=i.tenant_id AND v.inventory_item_id=i.inventory_item_id
+		WHERE i.tenant_id=$1 AND i.inventory_item_id=$2`, r.Tenant, itemID).Scan(&price, &priceCur, &cost, &costCur)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return
 }
 
 // VariantDetail is one variant with its inventory item.
