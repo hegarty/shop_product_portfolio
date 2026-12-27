@@ -1,0 +1,324 @@
+# 0010: Invoice approval, cost records and supplier relationships (cost intelligence M3)
+
+**Status:** Proposed 2026-12-27. Implements milestone M3 of shop_docs ADR-0020 (accepted
+2026-12-17) and its proposal in `shop_docs/docs/cost-intelligence/` (roadmap.md M3,
+data-model.md, architecture.md §3–§8, financial-methodology.md §1, §2, §4, §8,
+invoice-extraction.md §5). Builds on [0009](0009-financial-documents.md).
+
+## Context
+M2 (ADR 0009) turns an uploaded document into a reviewed draft. A draft is unchecked
+model output and creates no financial record, so nothing reaches the catalog: Unit Cost
+still comes only from Shopify, and the suppliers table is filled only by hand
+(workflow 2).
+
+M3 lets a person approve a reviewed draft. Approval writes, in one audited
+transaction:
+- the invoice;
+- its lines, each matched to an inventory item, excluded, or recorded as a charge;
+- one cost record per matched line;
+- the supplier relationships and SKU mappings the invoice proves.
+
+The catalog then shows approved costs.
+
+Scale: a handful of suppliers (four at the time of writing), dozens of lines per
+invoice and a few invoices a month. The design favours explicit choices a reviewer
+confirms over clever matching.
+
+### Owner decisions (2026-12-27)
+The M3 decisions of the proposal (README.md §3):
+
+| # | Decision |
+|---|---|
+| B1 | A purchase cost's effective date is the **invoice date**. A goods-received date may be recorded later. It is not part of M3. |
+| B2 | **A proforma produces an approved cost, the same as an invoice.** The proposed default was "provisional until marked final"; the owner chose otherwise. A later commercial or revised invoice for the same goods supersedes it explicitly (see "Duplicates and revisions"). |
+| B3 | Catalog Unit Cost precedence: **latest approved purchase cost**, labelled "purchase cost (excludes freight and duty)". Landed cost arrives in M4 and will then take precedence. |
+| B4 | Shopify's `unitCost` is still shown when no approved cost exists, labelled **"Shopify-entered, unverified"**. |
+| B6 | The same person may upload, review and approve. Each role's actor is recorded, and separation can be enforced per tenant later. |
+| B9 | A non-USD invoice needs a **manually entered rate, its source and its date** before approval. There is no automatic rate feed. |
+| B12 | **Pack, set and per-side conversions are set per supplier mapping at first approval** and reused on later invoices. |
+
+Because of B2 there is no `provisional` cost status in M3. If M4 needs one for landed
+cost, it is added then.
+
+## Decision
+
+### New and extended operator write workflows
+Each workflow is listed in `AllowedOperatorWrites`, with the tables it may write in
+`workflowTables`. ADR-0017 §5's "exactly two" became an enumerated list in ADR-0020 §7.
+This ADR adds three workflows and extends one.
+
+| Workflow | Routes | Permission | Writes |
+|---|---|---|---|
+| `document-resolution` (new) | `POST /documents/{id}/supplier`, `POST /documents/{id}/lines`, `POST /documents/{id}/terms` | `cost:review` | `document_resolutions`, `audit_events` |
+| `invoice-approval` (new) | `POST /documents/{id}/approve`, `POST /documents/{id}/reject` | `cost:approve` | `invoices`, `invoice_lines`, `cost_records`, `suppliers`, `supplier_aliases`, `supplier_item_relationships`, `supplier_sku_mappings`, `document_rejections`, `audit_events` |
+| `cost-correction` (new) | `POST /cost-records/{id}/correct` | `cost:approve` | `cost_records`, `audit_events` |
+| `supplier` (extended) | adds `POST /suppliers/{id}/aliases`, `POST /suppliers/{id}/relationships` | `supplier:write` | adds `supplier_aliases`, `supplier_item_relationships` |
+
+- **Routes stay under `/documents/{id}`.** No invoice row exists until approval. M2
+  already reviews at `/documents/{id}`, so the proposal's `/invoices/{id}/…` paths are
+  not used.
+- **Workflow 2's attach** (`POST /suppliers/{id}/items`) also writes an open,
+  non-preferred `supplier_item_relationships` row in the same transaction. That keeps
+  one source of truth for "who supplies what".
+- **The sync** (not an operator route) also writes `catalog_price_history`.
+
+### Roles
+- New Keycloak client role **`cost_approver`**: `catalog:read`, `finance:read`,
+  `document:upload`, `cost:review`, **`cost:approve`**, `supplier:write`.
+- `admin` gains `cost:approve`.
+- Hand-off to `shop_keycloak`:
+  - add the role in both realms, staging and prod;
+  - add a group `devmoto-cost-approvers` mapped to it;
+  - add the role to `devmoto-admins`.
+
+### Review: resolving a draft
+The review screen (`/documents/{id}`) gains three resolution forms. Each one appends a
+row to `document_resolutions`, keyed by extraction and target (`supplier`,
+`lines[n]`, `terms`). The newest row per target wins, as `extraction_edits` already
+works. A correction (M2) and a resolution are different things:
+- a correction changes what the document *says*;
+- a resolution records what it *means* for DevMoto.
+
+1. **Supplier.** The reviewer either picks an existing supplier or chooses "create new
+   supplier" with a name, prefilled from the draft.
+   - The draft supplier name is normalised to an alias key: case-folded, punctuation
+     and whitespace collapsed, and a trailing "co ltd" / "company limited" form
+     dropped.
+   - If the key matches an alias, that supplier is preselected.
+   - Nothing about the supplier is guessed beyond that.
+2. **Lines.** Each draft line is resolved to exactly one disposition:
+   - `matched`: an inventory item plus a conversion (inventory units per purchase unit,
+     as a positive integer fraction `n/d`);
+   - `excluded`: with a reason, for example "sample, not stocked". Its value counts
+     toward the document total but creates no cost record;
+   - `charge`: a cost row the model put among the lines (shipping, discount and so on).
+
+   Draft charges are recorded as charges automatically. They are not allocated until
+   M4.
+3. **Terms.** Only what approval needs and the draft can't supply:
+   - for a non-USD invoice, the FX rate, its source and its date;
+   - the explicit answer to a possible duplicate (see below).
+
+### Matching ladder (suggestions only)
+For each line, candidates are generated deterministically, in this order. The first
+rung that produces a candidate preselects it, and the reviewer still confirms.
+
+| Rung | Signal | Preselect? |
+|---|---|---|
+| 1 | The printed DevMoto SKU equals a current or historical catalog SKU (the existing comparison key) | Yes, **unless** an attribute contradicts it, for example the colour or the SKU colour suffix. That is a **conflict**, and a conflict blocks approval. |
+| 2 | An approved `supplier_sku_mappings` row for this supplier and part number (or description key) and variant signature | Yes, with its stored conversion |
+| 3 | Description, fitment, colour and size against catalog titles, options and SKU segments | Candidates only, ranked, never preselected |
+
+- **Dropped from the proposal:** rung 5, LLM re-ranking. A second model call isn't worth
+  it at this scale, and rung 3 plus a person is enough. Rung 3 of the proposal ("by
+  precedent") is covered by rung 2, because every approval saves a mapping keyed by part
+  number or description key.
+- **Never preselected:**
+  - two candidates on the same rung;
+  - an item removed upstream;
+  - a mapping that a printed SKU contradicts. The conflict is shown and the mapping is
+    not applied.
+- **Conversion:**
+  - required on every matched line;
+  - prefilled from the mapping when one exists;
+  - otherwise empty, never defaulted to 1/1. The first time a (supplier, item) pair is
+    approved, the reviewer types it in (B12).
+- **No SKU is created or renamed** by this workflow.
+
+### Approval
+`POST /documents/{id}/approve` takes the extraction ID the reviewer saw and an
+idempotency key. In one transaction it:
+1. **Locks the document** and refuses if:
+   - the extraction is not the document's latest;
+   - an invoice already exists for it. In that case it returns the existing invoice when
+     the idempotency key matches.
+2. **Builds the effective draft**: the extraction, plus its newest corrections, plus its
+   newest resolutions.
+3. **Re-runs every check** from ADR 0009 and the approval checks below, inside the
+   transaction against current catalog rows. A single blocking result refuses the
+   approval and lists every blocking result.
+4. **Writes:**
+   - the `invoices` row;
+   - one `invoice_lines` row per draft line and per draft charge;
+   - one `cost_records` row (`kind = 'purchase'`) per matched line;
+   - the supplier, if "create new" was chosen;
+   - the alias, if this key is new;
+   - an open `supplier_item_relationships` row per (supplier, item) pair that has none
+     open;
+   - a `supplier_sku_mappings` row per matched line whose (supplier, part number or
+     description key, variant signature) has no live mapping;
+   - one `audit_events` row, holding the extraction ID, method version and check
+     results. It never holds document contents.
+
+**Approval checks** (blocking), in addition to ADR 0009's checks with blocking severity:
+- the supplier is resolved;
+- the document kind is `invoice`, `proforma`, `revised_invoice` or `credit_note`;
+  - `freight_invoice` and `customs_entry` are M4 and are refused with that reason;
+  - `order_confirmation`, `quote` and `other` are never approvable;
+- `invoice_date` and `invoice_total` parse, and the currency is a known ISO code;
+- every money and quantity value used parses as an exact decimal;
+  - parsing is deterministic: currency symbols, spaces and thousands separators are
+    stripped, and an ambiguous form such as `1.234,50` is refused so the reviewer
+    corrects it;
+- every line has a disposition:
+  - a matched line has an item that exists in the catalog and hasn't been removed, has
+    no conflict, has a confirmed conversion, has `quantity > 0`, and has a line total;
+- for a non-USD invoice, the FX rate, source and date are set and the rate is positive;
+- any possible duplicate is answered.
+
+`POST /documents/{id}/reject` records a reason in `document_rejections`.
+- A rejected extraction can't be approved.
+- A later manual entry, which is a new extraction, can be.
+
+### Duplicates and revisions
+- A **possible duplicate** is an approved invoice from the same supplier with the same
+  invoice number. Numbers are compared on the same normalised key as aliases.
+- The reviewer must answer it under Terms with one of:
+  - "supersedes invoice #n": a revised invoice, or a commercial invoice replacing a
+    proforma (B2);
+  - "not a duplicate", with a reason.
+- **Superseding:**
+  - the new `invoices` row references the old one;
+  - the old invoice's current cost records are superseded line by line by the new ones,
+    matched on inventory item. Records for an item the new invoice doesn't contain stay
+    current. The review screen lists them before approval;
+  - nothing is updated in place.
+- **A credit note** must supersede, or reference, an approved invoice.
+  - Its matched lines write `kind = 'credit'` cost records.
+  - These reduce the referenced item's cost basis and never edit the original record.
+
+### Cost records and arithmetic (financial-methodology.md §1, §2)
+- **Exact arithmetic:** `math/big.Rat` in Go. Postgres stores `NUMERIC`, and no
+  `float64` appears anywhere in the money path. A test enforces this for
+  `internal/costs`, `internal/matching` and `internal/economics`.
+- **The formulas:**
+  - `inventory_qty = purchase_qty × n / d`;
+  - `unit_cost = (line_total − line_discount) × fx_rate / inventory_qty`.
+- **The line total is authoritative.** The difference from the printed unit price is
+  an informational check.
+- **What is stored:**
+  - the inputs, exactly (`NUMERIC` without scale);
+  - the unit cost, rounded half away from zero to 6 dp, for the view and for sorting.
+
+  Displays compute from the exact inputs, then round for presentation.
+- **Method version:** `purchase-v1`.
+- **Effective date:** the invoice date (B1).
+- **Append-only:** `invoices`, `invoice_lines`, `cost_records`, `supplier_aliases`,
+  `supplier_sku_mappings`, `document_resolutions` and `document_rejections` have triggers
+  that refuse `UPDATE` and `DELETE`. A migration test proves this.
+  - Relationships and mappings change state only by inserting a successor row: a
+    relationship that ends gets a successor with `effective_to` set, and a retired
+    mapping gets a successor with `retired_at` set.
+  - "Current" is always "newest not superseded".
+
+**Correction** (`POST /cost-records/{id}/correct`):
+- What can change: the item, the conversion or the line total.
+- A reason is required.
+- It inserts `kind = 'correction'` with `supersedes_id` set, and the original stays
+  visible in history.
+- Correcting an item or a conversion also retires the mapping that the line created and
+  writes a corrected one, so the error isn't repeated on later invoices.
+
+### Suppliers
+- `suppliers` gains nullable columns:
+  - `legal_name`;
+  - `country`;
+  - `default_currency`;
+  - `status`, which defaults to `active`.
+- `supplier_aliases`:
+  - one alias key maps to exactly one supplier;
+  - aliases can be added by hand (`supplier:write`) or are recorded by approval.
+- `supplier_item_relationships`:
+  - effective-dated;
+  - at most one *preferred* relationship per item at any date, enforced by an exclusion
+    constraint;
+  - approval creates open relationships that are not preferred;
+  - `POST /suppliers/{id}/relationships` sets a preferred relationship or ends one.
+    Either way it inserts a successor row.
+- **Backfill:** every `supplier_inventory_items` row becomes an open, non-preferred
+  relationship from its `created_at`. The old table stays for the previous image
+  (expand/contract, ADR 0007). A later contract migration drops it.
+
+### Price history (written by the sync)
+`catalog_price_history` gets one row per variant whenever the sync observes a change in
+the list price, the compare-at price or Shopify's `unitCost`.
+- History starts at go-live (B15's default; no backfill).
+- Margins are calculated at today's price. The table is there so later "as of" views
+  have the prices they need.
+
+### Catalog and Financials (architecture.md §8)
+- **Unit Cost precedence (B3, B4):**
+  1. latest current approved purchase cost: greatest effective date, then approval time;
+     labelled with supplier, date and basis;
+  2. Shopify `unitCost`, "Shopify-entered, unverified";
+  3. "Missing: no trusted cost source".
+- Estimated gross profit and margin use that cost. A purchase basis is labelled "before
+  freight and duty".
+- **Who sees costs:** cost columns stay `finance:read` only, as ADR 0009 already enforces.
+- **The catalog list** gains:
+  - a status badge;
+  - the preferred supplier;
+  - the date of the latest approved cost;
+  - filters for missing cost and for supplier.
+- **The inventory item page** gains a **Financials** section (`finance:read`):
+  - the current cost with every input expanded: invoice, line, conversion, FX, method;
+  - supplier relationships over time;
+  - the cost history, including corrections and supersessions, each linked to its
+    source document;
+  - price history.
+- **The supplier page** gains aliases, relationships over time, and the approved
+  invoices.
+
+### Published view
+`product_portfolio.v_approved_unit_costs` exposes the current approved cost per
+(item, supplier). Columns are as in architecture.md §5, without the landed columns,
+which M4 adds as new columns.
+- Columns are append-only. A breaking change needs a new view name.
+- The `SELECT` grant to `shop_analytics`'s database role is a platform follow-up: the
+  service still uses one shared role (ADR 0002).
+
+### Not in M3
+- Landed cost, freight, duty and charge allocation, and kits: M4.
+- The JSON cost API: added when a consumer exists.
+- LLM re-ranking.
+- Received dates.
+- Any write to Shopify (ADR-0017, ADR-0020 §3).
+
+## Consequences
+- **Migration 0005** (expand-only):
+  - new tables:
+    - `document_resolutions`;
+    - `document_rejections`;
+    - `invoices`;
+    - `invoice_lines`;
+    - `cost_records`;
+    - `supplier_aliases`;
+    - `supplier_item_relationships` (needs `btree_gist` for the exclusion constraint);
+    - `supplier_sku_mappings`;
+    - `catalog_price_history`;
+  - the nullable `suppliers` columns;
+  - the append-only triggers;
+  - the view;
+  - the backfill.
+
+  The previous image ignores all of it. Rollback: revert the promotion; the tables stay
+  unused.
+- **Code:**
+  - `internal/matching`: the ladder and alias keys;
+  - `internal/costs`: exact arithmetic, approval and correction;
+  - the Unit Cost precedence in `internal/economics`;
+  - the resolution and approval UI;
+  - the Financials section;
+  - the sync's price history.
+- **Tests:**
+  - every acceptance row in roadmap.md M3 maps to named checks in
+    `docs/acceptance-matrix.md`;
+  - `AllowedOperatorWrites` and `workflowTables` grow as above;
+  - the append-only test, the no-float test, idempotent approval under concurrency, and
+    a browser approval run on a synthetic invoice.
+- **Hand-offs:**
+  - `shop_keycloak`: the `cost_approver` role and groups. The owner merges and applies.
+  - Platform: the `shop_analytics` view grant, when that service is deployed.
+- **No new infrastructure:** no new bucket, IAM, model call or worker.
+- **The repo's CLAUDE.md** changes "exactly two operator write workflows" to "only
+  the workflows enumerated in `AllowedOperatorWrites`, each added by an ADR".

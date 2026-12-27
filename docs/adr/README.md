@@ -13,3 +13,4 @@ Service-level decisions. Platform-level ones live in
 - [0007 - Release: init-container migrations, expand/contract, CronJob sync](0007-release-and-migrations.md)
 - [0008 - OIDC sign-in through the platform identity provider](0008-oidc-sign-in.md)
 - [0009 - Financial documents and extraction drafts (cost intelligence M2)](0009-financial-documents.md)
+- [0010 - Invoice approval, cost records and supplier relationships (cost intelligence M3)](0010-invoice-approval-and-costs.md)
