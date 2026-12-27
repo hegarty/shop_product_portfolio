@@ -16,11 +16,17 @@ for p in /healthz /readyz; do
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT$p")
   [[ "$code" == 200 ]] && echo "ok   $p" || { echo "FAIL $p -> $code"; fail=1; }
 done
-code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/catalog")
+# Operator pages answer only to an allowed Host: localhost in single-operator
+# and operators mode, the public hostname (ALLOWED_HOSTS) in OIDC mode.
+host=$(kubectl -n "$NS" get deploy shop-product-portfolio -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="ALLOWED_HOSTS")].value}')
+host=${SMOKE_HOST:-${host%%,*}}
+host=${host:-localhost}
+code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $host" "http://localhost:$PORT/catalog")
 case "$code" in
-  200) echo "ok   /catalog (single-operator mode)";;
-  303) echo "ok   /catalog redirects to sign-in (operators mode)";;
-  *)   echo "FAIL /catalog -> $code"; fail=1;;
+  200*) echo "ok   /catalog (single-operator mode, Host $host)";;
+  "303 "*/auth/login*) echo "ok   /catalog redirects to OIDC sign-in (Host $host)";;
+  "303 "*/login*) echo "ok   /catalog redirects to sign-in (operators mode, Host $host)";;
+  *)   echo "FAIL /catalog (Host $host) -> $code"; fail=1;;
 esac
 code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: rebind.example' "http://localhost:$PORT/catalog")
 [[ "$code" == 421 ]] && echo "ok   foreign Host refused" || { echo "FAIL foreign Host -> $code (want 421)"; fail=1; }
