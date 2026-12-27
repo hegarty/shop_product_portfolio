@@ -83,14 +83,14 @@ var lineTarget = regexp.MustCompile(`^lines\[([0-9]+)\]$`)
 func foldResolutions(rows []Resolution) (Resolutions, error) {
 	out := Resolutions{Lines: map[int]LineChoice{}, History: rows}
 	for _, r := range rows {
-		switch {
-		case r.Target == "supplier":
+		switch r.Target {
+		case "supplier":
 			var s SupplierChoice
 			if err := json.Unmarshal(r.Value, &s); err != nil {
 				return out, err
 			}
 			out.Supplier = &s
-		case r.Target == "terms":
+		case "terms":
 			if err := json.Unmarshal(r.Value, &out.Terms); err != nil {
 				return out, err
 			}
