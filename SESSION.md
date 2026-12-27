@@ -3,7 +3,7 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-27** (M3 started: ADR 0010 accepted; approval core built on `feat/m3-approval-core`. Extraction runs on Claude Sonnet 5.6 through the management account; first production extraction succeeded after a trust-policy fix).
+**Last updated: 2026-12-27** (M3 built, merged and promoted to production: `v20261227-d0bb5f09da40`, schema version 5. Extraction runs on Claude Sonnet 5.6 through the management account; first production extraction succeeded after a trust-policy fix).
 
 ## M3: invoice approval and costs (ADR 0010, accepted 2026-12-27)
 - **Owner decisions (2026-12-27):**
@@ -41,10 +41,22 @@ every session that changes state. Public repo: no store data, no secrets.
   prod).
 - **`make verify` (2026-12-27, after PR 3): PASS.** Acceptance rows I1–I15.
   `golangci-lint` (latest): 0 issues.
+- **Merged and rolled out 2026-12-27** (owner asked for merge and rollout):
+  - **#40, #43 and #42.** #41 was closed by GitHub when #40's branch was deleted; it
+    was reopened as #43. Release `v20261227-d0bb5f09da40`
+    (`sha256:2c0249e2…6d95`, arm64 checked).
+  - **shop_keycloak#8**, release `v20261227-7a62adce2245`. Staging went first
+    (eks-prod-gitops#24). `make verify-postdeploy` against staging: 22 passed, 0
+    failed, run locally (CI is outside the allow-list). Then prod (#25); the reconcile
+    job completed.
+  - **eks-prod-gitops#26:** web and extract are running `d0bb5f09da40`, and migrate
+    reported "schema at version 5".
+  - **`scripts/live-smoke.sh`: all ok,** after a fix in this PR. It sent
+    `Host: localhost`, which OIDC mode refuses with 421 by design, so it had not passed
+    since OIDC sign-in. It now sends the deployment's `ALLOWED_HOSTS` host.
 - **Not verified:**
-  - the deployed flow: the cluster is down, nothing is promoted, and the role isn't in
-    Keycloak yet;
-  - matching quality on real invoices (do it privately, after rollout).
+  - an approval in production: the owner needs to be in `devmoto-cost-approvers`;
+  - matching quality on real invoices (to check privately).
 
 ## Extraction model and access (2026-12-24 to 2026-12-27)
 - **Model comparison on the first real invoice (owner's file, kept out of Git):** Nova 2
