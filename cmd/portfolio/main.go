@@ -17,6 +17,7 @@ import (
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/runtime"
@@ -102,6 +103,7 @@ func run() error {
 		if srv.Documents, err = cfg.DocumentStore(ctx, pool); err != nil {
 			return err
 		}
+		srv.Costs = &costs.Store{Pool: pool, Docs: srv.Documents, Tenant: cfg.Tenant, Now: time.Now}
 		srv.FinanceEnabled = true
 		log.Info("financial documents enabled", "bucket", cfg.DocumentsBucket)
 	}

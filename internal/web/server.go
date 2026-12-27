@@ -23,6 +23,7 @@ import (
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/dbx"
 	"github.com/hegarty/shop_product_portfolio/internal/documents"
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
@@ -59,6 +60,9 @@ type Server struct {
 	// docs/adr/0009); Documents must then be set.
 	FinanceEnabled bool
 	Documents      *documents.Store
+	// Costs resolves, approves and reads costs (ADR 0010); set with
+	// FinanceEnabled.
+	Costs *costs.Store
 
 	pages map[string]*template.Template
 }
@@ -125,7 +129,7 @@ func (s *Server) Routes() []Route {
 		{Method: "POST", Pattern: "/suppliers", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierCreate},
 		{Method: "GET", Pattern: "/suppliers/{id}", Perm: auth.CatalogRead, handle: s.supplierDetail},
 		{Method: "POST", Pattern: "/suppliers/{id}/items", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierAttach},
-	}...), s.documentRoutes()...)
+	}...), append(s.documentRoutes(), s.supplierRelationshipRoutes()...)...)
 }
 
 // Handler builds the HTTP handler.

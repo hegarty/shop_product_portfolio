@@ -40,8 +40,12 @@ const (
 	FinanceRead Permission = "finance:read"
 	// DocumentUpload uploads financial documents and retries extraction.
 	DocumentUpload Permission = "document:upload"
-	// CostReview corrects extraction drafts. It creates no financial record.
+	// CostReview corrects extraction drafts and resolves them (supplier,
+	// line matches, terms). It creates no financial record.
 	CostReview Permission = "cost:review"
+	// CostApprove approves a reviewed draft into cost records, rejects it,
+	// and corrects approved costs (ADR 0010).
+	CostApprove Permission = "cost:approve"
 )
 
 // Roles map to permissions. Every role can read the catalog.
@@ -51,7 +55,8 @@ var Roles = map[string][]Permission{
 	"supplier_editor": {CatalogRead, SupplierWrite},
 	"finance_viewer":  {CatalogRead, FinanceRead},
 	"cost_reviewer":   {CatalogRead, FinanceRead, DocumentUpload, CostReview},
-	"admin":           {CatalogRead, SKUReserve, SupplierWrite, FinanceRead, DocumentUpload, CostReview},
+	"cost_approver":   {CatalogRead, FinanceRead, DocumentUpload, CostReview, CostApprove, SupplierWrite},
+	"admin":           {CatalogRead, SKUReserve, SupplierWrite, FinanceRead, DocumentUpload, CostReview, CostApprove},
 }
 
 // Operator is one person who can sign in.

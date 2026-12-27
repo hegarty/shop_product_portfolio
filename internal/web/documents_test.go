@@ -105,7 +105,9 @@ func TestDocuments_UploadReviewCorrectHTTP(t *testing.T) {
 	}
 	e.Drain()
 	_, page = get(t, rv, "/documents/1")
-	for _, want := range []string{"unverified draft", `data-testid="no-blocking"`, `data-check="line_arithmetic" data-severity="info"`,
+	// The extraction checks pass; approval checks (supplier and lines not
+	// yet resolved) block, as they must before anyone resolves the draft.
+	for _, want := range []string{"unverified draft", `data-testid="blocking"`, `data-testid="supplier-form"`, `data-check="line_arithmetic" data-severity="info"`,
 		"exact unit price 8.6900", `data-check="total" data-severity="passed"`, "Air DDP", "disagrees with the colour column", `data-testid="correct-form"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("review page missing %q", want)

@@ -3,6 +3,7 @@ package costs
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -91,9 +92,17 @@ func (s *Store) ItemHistory(ctx context.Context, itemID string) ([]CostRecord, e
 	return s.costRecords(ctx, s.Pool, `c.inventory_item_id=$2`, itemID)
 }
 
-// InvoiceCosts returns an invoice's cost records.
+// InvoiceCosts returns an invoice's cost records in line order (each
+// line's records oldest first, so corrections follow what they correct).
 func (s *Store) InvoiceCosts(ctx context.Context, invoiceID int64) ([]CostRecord, error) {
-	return s.costRecords(ctx, s.Pool, `c.invoice_id=$2`, invoiceID)
+	recs, err := s.costRecords(ctx, s.Pool, `c.invoice_id=$2`, invoiceID)
+	slices.SortStableFunc(recs, func(a, b CostRecord) int {
+		if a.LinePosition != b.LinePosition {
+			return a.LinePosition - b.LinePosition
+		}
+		return int(a.ID - b.ID)
+	})
+	return recs, err
 }
 
 // Latest returns each item's latest current approved cost (B3: greatest

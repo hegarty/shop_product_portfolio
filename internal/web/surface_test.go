@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -24,35 +25,51 @@ import (
 func TestMain(m *testing.M) { os.Exit(testenv.Main(m)) }
 
 // AllowedOperatorWrites is the complete operator-facing mutation surface:
-// workflow 1 (reserve a SKU), workflow 2 (create a supplier, attach
-// inventory items), and the M2 financial-document workflows of ADR 0009
-// (upload/retry a document; review: manual entry and corrections — drafts
-// only, no financial record). Changing this list changes the service's
-// scope — it needs an ADR and an update to docs/acceptance-matrix.md.
+// workflow 1 (reserve a SKU), workflow 2 (suppliers: create, attach items,
+// and since ADR 0010 aliases and relationships), the M2 financial-document
+// workflows of ADR 0009 (upload/retry; review: manual entry and
+// corrections — drafts only), and the M3 workflows of ADR 0010 (resolve a
+// draft; approve or reject it into costs; correct an approved cost).
+// Changing this list changes the service's scope — it needs an ADR and an
+// update to docs/acceptance-matrix.md.
 var AllowedOperatorWrites = map[string]string{
-	"POST /skus":                       "reserve-sku",
-	"POST /suppliers":                  "supplier",
-	"POST /suppliers/{id}/items":       "supplier",
-	"POST /documents":                  "document-upload",
-	"POST /documents/{id}/retry":       "document-upload",
-	"POST /documents/{id}/manual":      "document-review",
-	"POST /documents/{id}/corrections": "document-review",
+	"POST /skus":                         "reserve-sku",
+	"POST /suppliers":                    "supplier",
+	"POST /suppliers/{id}/items":         "supplier",
+	"POST /suppliers/{id}/aliases":       "supplier",
+	"POST /suppliers/{id}/relationships": "supplier",
+	"POST /documents":                    "document-upload",
+	"POST /documents/{id}/retry":         "document-upload",
+	"POST /documents/{id}/manual":        "document-review",
+	"POST /documents/{id}/corrections":   "document-review",
+	"POST /documents/{id}/supplier":      "document-resolution",
+	"POST /documents/{id}/lines":         "document-resolution",
+	"POST /documents/{id}/terms":         "document-resolution",
+	"POST /documents/{id}/approve":       "invoice-approval",
+	"POST /documents/{id}/reject":        "invoice-approval",
+	"POST /cost-records/{id}/correct":    "cost-correction",
 }
 
 // writePerms is the permission each workflow's routes require.
 var writePerms = map[string]auth.Permission{
 	"reserve-sku": auth.SKUReserve, "supplier": auth.SupplierWrite,
 	"document-upload": auth.DocumentUpload, "document-review": auth.CostReview,
+	"document-resolution": auth.CostReview, "invoice-approval": auth.CostApprove, "cost-correction": auth.CostApprove,
 }
 
 // Tables each operator workflow may write. Everything else (the catalog
-// projection, observations, composition) is written only by the sync.
+// projection, observations, composition, price history) is written only by
+// the sync.
 var workflowTables = map[string][]string{
 	"reserve-sku": {"sku_reservations", "audit_events"},
-	"supplier":    {"suppliers", "supplier_inventory_items", "supplier_item_relationships", "audit_events"},
+	"supplier":    {"suppliers", "supplier_inventory_items", "supplier_item_relationships", "supplier_aliases", "audit_events"},
 	// The worker (not a route) writes document_extractions on success.
-	"document-upload": {"documents", "document_jobs", "audit_events"},
-	"document-review": {"document_extractions", "extraction_edits", "audit_events"},
+	"document-upload":     {"documents", "document_jobs", "audit_events"},
+	"document-review":     {"document_extractions", "extraction_edits", "audit_events"},
+	"document-resolution": {"document_resolutions", "audit_events"},
+	"invoice-approval": {"invoices", "invoice_lines", "cost_records", "suppliers", "supplier_aliases", "supplier_item_relationships",
+		"supplier_sku_mappings", "document_rejections", "audit_events"},
+	"cost-correction": {"cost_records", "supplier_sku_mappings", "supplier_item_relationships", "audit_events"},
 }
 
 var allTables = []string{"sync_runs", "catalog_locations", "catalog_products", "catalog_inventory_items", "catalog_variants",
@@ -207,6 +224,65 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 		r := admin.Post(t, "/documents/2/manual", url.Values{})
 		_ = r.Body.Close()
 	})
+
+	// M3 (ADR 0010): resolve, approve, correct, reject; supplier aliases
+	// and relationships.
+	ap := extractiontest.ApprovableInvoice("SURF-1")
+	e.Model.Script(ap.Bytes, ap.Draft)
+	r := admin.Upload(t, "ap.pdf", ap.Bytes, "invoice", "k5")
+	_ = r.Body.Close()
+	e.Drain()
+	check("document-resolution", func() {
+		r := admin.Post(t, "/documents/3/supplier", url.Values{"extraction_id": {"3"}, "mode": {"new"}, "create_name": {"Approved Co"}})
+		_ = r.Body.Close()
+	})
+	check("document-resolution", func() {
+		r := admin.Post(t, "/documents/3/lines", url.Values{"extraction_id": {"3"},
+			"d0": {"matched"}, "item0": {"PEG-UB-BK"}, "conv0": {"1"}, "d1": {"matched"}, "item1": {"BRK-UB-CAL-BKT-SV"}, "conv1": {"1"},
+			"d2": {"matched"}, "item2": {"DM-KEYCH-BK"}, "conv2": {"10"}, "d3": {"excluded"}, "reason3": {"sample"}})
+		_ = r.Body.Close()
+	})
+	check("document-resolution", func() {
+		r := admin.Post(t, "/documents/3/terms", url.Values{"extraction_id": {"3"}, "not_duplicate_reason": {"first invoice"}})
+		_ = r.Body.Close()
+	})
+	_, page := get(t, admin, "/documents/3")
+	m := regexp.MustCompile(`name="version" value="([^"]+)"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("no review version on the page")
+	}
+	check("invoice-approval", func() {
+		r := admin.Post(t, "/documents/3/approve", url.Values{"extraction_id": {"3"}, "version": {m[1]}, "idempotency_key": {"k6"}})
+		_ = r.Body.Close()
+	})
+	if n := testenv.Count(t, e.Pool, "cost_records"); n != 3 {
+		t.Fatalf("approval over HTTP: cost_records = %d, want 3", n)
+	}
+	check("cost-correction", func() {
+		r := admin.Post(t, "/cost-records/3/correct", url.Values{"document_id": {"3"}, "conversion": {"5"}, "reason": {"packs of 5"}})
+		_ = r.Body.Close()
+	})
+	check("invoice-approval", func() {
+		r := admin.Post(t, "/documents/1/reject", url.Values{"extraction_id": {"1"}, "reason": {"order confirmation, not an invoice"}})
+		_ = r.Body.Close()
+	})
+	check("supplier", func() {
+		r := admin.Post(t, "/suppliers/1/aliases", url.Values{"alias": {"Seed Company Ltd"}})
+		_ = r.Body.Close()
+	})
+	check("supplier", func() {
+		r := admin.Post(t, "/suppliers/1/relationships", url.Values{"item": {itemNum}, "action": {"prefer"}})
+		_ = r.Body.Close()
+	})
+	before = counts(t, e)
+	for _, p := range []string{"/documents/3", "/documents/1", "/suppliers/1", "/suppliers/3", "/inventory-items/" + itemNum} {
+		if code, _ := get(t, admin, p); code >= 400 {
+			t.Errorf("GET %s: %d", p, code)
+		}
+	}
+	if after := counts(t, e); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Fatalf("read-only routes changed data:\nbefore %v\nafter  %v", before, after)
+	}
 
 	// Undeclared methods are not routed.
 	for _, m := range []string{"PUT", "DELETE", "PATCH"} {
