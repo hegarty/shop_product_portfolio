@@ -72,6 +72,20 @@ This ADR adds three workflows and extends one.
   - add the role to `devmoto-admins`.
 
 ### Review: resolving a draft
+Verification is a sequence of screens (owner request, 2026-12-27), each saving as it
+goes:
+1. **Document** (`/documents/{id}`): what was uploaded and extracted, and **Verify now**.
+2. **Supplier** (`/documents/{id}/verify/supplier`): the printed supplier; pick an
+   existing supplier or add a new one.
+3. **Invoice content** (`…/verify/content`): checks, header, lines with their matches,
+   charges, notes, terms and corrections.
+4. **Review** (`…/verify/review`): supplier, totals, every line's resolution and the
+   unit cost approval would record, the blocking checks (each linked to the screen
+   that fixes it); **Back**, or **Save into costs** for an approver.
+
+The steps are read routes (`finance:read`; read-only without `cost:review`). The write
+routes are unchanged.
+
 The review screen (`/documents/{id}`) gains three resolution forms. Each one appends a
 row to `document_resolutions`, keyed by extraction and target (`supplier`,
 `lines[n]`, `terms`). The newest row per target wins, as `extraction_edits` already

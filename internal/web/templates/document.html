@@ -1,7 +1,15 @@
 {{define "title"}}Document {{.Page.Doc.ID}} · Product Portfolio{{end}}
-{{define "content"}}{{$review := $.Session.Operator.Can "cost:review"}}{{with .Page}}{{$changed := .Changed}}
+{{define "content"}}{{$review := $.Session.Operator.Can "cost:review"}}{{with .Page}}{{$changed := .Changed}}{{$pg := .}}{{$step := .Step}}
 <p><a href="/documents">← Documents</a></p>
 <h1 data-testid="document-title">{{.Doc.OriginalFilename}}</h1>
+{{if .Draft}}<nav class="steps" data-testid="steps" aria-label="Verification steps">
+  {{range $i, $s := .Steps}}<a href="{{$s.URL}}" class="{{if eq $s.Name $step}}current{{end}}" data-testid="step-{{$s.Name}}" {{if eq $s.Name $step}}aria-current="step"{{end}}>{{add $i 1}}. {{$s.Label}}</a>{{end}}
+</nav>{{end}}
+{{with .ApprovalSaved}}<p class="notice" data-testid="approval-saved">{{.}}</p>{{end}}
+{{with .ApprovalError}}<p class="error" data-testid="approval-error">{{.}}</p>{{end}}
+
+{{/* ---------- 1. Overview ---------- */}}
+{{if eq $step "overview"}}
 {{if .Duplicate}}<p class="notice" data-testid="duplicate">This file was already uploaded; this is the existing document.</p>{{end}}
 <dl class="grid">
   <dt>Status</dt><dd><span class="badge" data-testid="document-status">{{.Doc.Status}}</span>{{if .Doc.JobError}} <span class="muted" data-testid="job-error">({{.Doc.JobError}}, attempt {{.Doc.JobAttempts}})</span>{{end}}</dd>
@@ -17,63 +25,193 @@
   {{if and $review (not .Extraction)}}<form method="post" action="/documents/{{.Doc.ID}}/manual" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" data-testid="manual">Enter manually</button></form>{{end}}
 </div>
 {{end}}
+{{with .Review}}
+{{if $pg.Approved}}<p class="notice" data-testid="approved-notice">Approved into costs.</p>{{end}}
+{{if .Invoice}}{{template "approved" $}}
+{{else if .Rejection}}<p class="notice" data-testid="rejected">Rejected by {{.Rejection.RejectedBy}} at {{when .Rejection.RejectedAt}}: {{.Rejection.Reason}}</p>
+{{else}}
+<p class="notice">This is an <strong>unverified draft</strong>. Values are as printed; nothing here is a cost until it is verified and approved.</p>
+<p>{{if $review}}<a class="button primary" href="/documents/{{.Document.ID}}/verify/supplier" data-testid="verify-now">Verify now</a>
+  {{else}}<a class="button" href="/documents/{{.Document.ID}}/verify/content" data-testid="view-draft">View the draft</a>{{end}}</p>
+{{end}}
+{{end}}
+{{end}}
 
-{{with .Draft}}
-<p class="notice">This is an <strong>unverified draft</strong>. Values are as printed; corrected values are marked ✎. Nothing here is a cost yet.</p>
-
-<h2>Checks {{if $.Page.Blocking}}<span class="badge warn" data-testid="blocking">needs attention</span>{{else}}<span class="badge" data-testid="no-blocking">no blocking issues</span>{{end}}</h2>
-<ul data-testid="checks">{{range $.Page.Checks}}
-  <li data-testid="check" data-check="{{.Name}}" data-severity="{{.Severity}}"><span class="badge {{if eq .Severity "blocking"}}warn{{end}}">{{.Severity}}</span> {{.Message}}{{if .Path}} <a href="?path={{.Path}}#correct" class="muted">({{.Path}})</a>{{end}}</li>
-{{end}}</ul>
-
-<h2>Document</h2>
-<dl class="grid">
-  <dt>Kind</dt><dd data-testid="doc-kind">{{.Document.Kind}}{{if index $changed "document.kind"}} ✎{{end}}</dd>
-  <dt>Title as printed</dt><dd>{{template "val" (dict "v" .Document.TitleAsPrinted "p" "document.title_as_printed" "c" $changed)}}</dd>
-</dl>
+{{/* ---------- 2. Supplier ---------- */}}
+{{if eq $step "supplier"}}{{with .Review}}{{$open := and $review (not .Invoice) (not .Rejection)}}
 <h2>Supplier</h2>
-<dl class="grid">{{$sup := .Supplier}}{{range $.Page.SupplierFields}}
+<p class="muted">As printed on the document:</p>
+<dl class="grid" data-testid="printed-supplier">{{$sup := .Draft.Supplier}}{{range $pg.SupplierFields}}
   <dt>{{.}}</dt><dd>{{template "val" (dict "v" (index $sup .) "p" (printf "supplier.%s" .) "c" $changed)}}</dd>{{end}}
 </dl>
+{{if $open}}
+<form method="post" action="/documents/{{.Document.ID}}/supplier" class="narrow" data-testid="supplier-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
+  <input type="hidden" name="step" value="supplier"><input type="hidden" name="next" value="content">
+  {{$chosen := .SupplierID}}{{if not $chosen}}{{$chosen = .AliasSupplierID}}{{end}}
+  {{if .AliasSupplierID}}<p class="notice" data-testid="alias-match">The printed name matches a known supplier; it is preselected.</p>{{end}}
+  <label><input type="radio" name="mode" value="existing" {{if $chosen}}checked{{end}} {{if not $pg.SupplierOptions}}disabled{{end}} data-testid="supplier-existing"> Pick an existing supplier
+    <select name="supplier_id" data-testid="supplier-select" {{if not $pg.SupplierOptions}}disabled{{end}}><option value="">{{if $pg.SupplierOptions}}—{{else}}no suppliers yet{{end}}</option>{{range $pg.SupplierOptions}}<option value="{{.ID}}" {{if eq .ID $chosen}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label><input type="radio" name="mode" value="new" {{if not $chosen}}checked{{end}} data-testid="supplier-new"> Add a new supplier named
+    <input name="create_name" maxlength="200" value="{{with .Resolutions.Supplier}}{{if .CreateName}}{{.CreateName}}{{end}}{{else}}{{.Draft.Supplier.name.String}}{{end}}" data-testid="supplier-name"></label>
+  {{with .Resolutions.Supplier}}<p><span class="badge" data-testid="supplier-resolved">saved{{if .CreateName}}: new supplier “{{.CreateName}}”{{else}}: {{$pg.SupplierLabel}}{{end}}</span></p>{{end}}
+  <p class="actions"><a class="button" href="/documents/{{.Document.ID}}" data-testid="back">← Back</a>
+    <button type="submit" class="primary" data-testid="supplier-submit">Save and continue →</button></p>
+</form>
+{{else}}<p data-testid="supplier-resolved">{{with $pg.SupplierLabel}}{{.}}{{else}}Not resolved.{{end}}</p>
+<p class="actions"><a class="button" href="/documents/{{.Document.ID}}">← Back</a> <a class="button" href="/documents/{{.Document.ID}}/verify/content">Continue →</a></p>{{end}}
+{{end}}{{end}}
+
+{{/* ---------- 3. Invoice content ---------- */}}
+{{if eq $step "content"}}{{with .Review}}{{$rv := .}}{{$open := and $review (not .Invoice) (not .Rejection)}}
+<h2>Checks {{if .Blocking}}<span class="badge warn" data-testid="blocking">needs attention</span>{{else}}<span class="badge" data-testid="no-blocking">no blocking issues</span>{{end}}</h2>
+<ul data-testid="checks">{{range .Checks}}{{if ne .Severity "passed"}}
+  <li data-testid="check" data-check="{{.Name}}" data-severity="{{.Severity}}"><span class="badge {{if eq .Severity "blocking"}}warn{{end}}">{{.Severity}}</span> {{.Message}}{{if .Path}} <a href="?path={{.Path}}#correct" class="muted">({{.Path}})</a>{{end}}</li>
+{{end}}{{end}}</ul>
+<details><summary class="muted">passed checks</summary><ul>{{range .Checks}}{{if eq .Severity "passed"}}<li data-testid="check" data-check="{{.Name}}" data-severity="passed">{{.Message}}</li>{{end}}{{end}}</ul></details>
+
+<h2>Document</h2>
+<dl class="grid">{{$d := .Draft}}
+  <dt>Kind</dt><dd data-testid="doc-kind">{{$d.Document.Kind}}{{if index $changed "document.kind"}} ✎{{end}}</dd>
+  <dt>Title as printed</dt><dd>{{template "val" (dict "v" $d.Document.TitleAsPrinted "p" "document.title_as_printed" "c" $changed)}}</dd>
+</dl>
 <h2>Header</h2>
-<dl class="grid" data-testid="header">{{$hdr := .Header}}{{range $.Page.Headers}}
+<dl class="grid" data-testid="header">{{$hdr := $d.Header}}{{range $pg.Headers}}
   <dt>{{.}}</dt><dd data-field="{{.}}">{{template "val" (dict "v" (index $hdr .) "p" (printf "header.%s" .) "c" $changed)}}</dd>{{end}}
 </dl>
 
-<h2>Lines ({{len .Lines}})</h2>
-<table data-testid="lines" class="dense">
-  <thead><tr><th>#</th><th>Supplier part</th><th>DevMoto SKU</th><th>Description</th><th>Colour</th><th>Qty</th><th>UoM</th><th>Unit price</th><th>Line total</th></tr></thead>
-  <tbody>{{range $.Page.Lines}}{{$i := .Index}}{{$v := .Values}}
-    <tr data-testid="line" data-line="{{$i}}">
-      <td>{{add $i 1}}</td>
-      {{range $f := list "supplier_part_no" "devmoto_sku" "description" "color" "quantity" "unit_of_measure" "unit_price" "line_total"}}
-      <td data-field="{{$f}}">{{template "val" (dict "v" (index $v $f) "p" (printf "lines[%d].%s" $i $f) "c" $changed)}}</td>{{end}}
-    </tr>
-    <tr class="sub"><td></td><td colspan="8"><details><summary class="muted">all fields</summary><dl class="grid">{{range $.Page.LineFields}}
-      <dt>{{.}}</dt><dd>{{template "val" (dict "v" (index $v .) "p" (printf "lines[%d].%s" $i .) "c" $changed)}}</dd>{{end}}</dl></details></td></tr>
-  {{end}}</tbody>
-</table>
+<h2>Lines ({{len $d.Lines}})</h2>
+{{if $open}}<datalist id="items">{{range $pg.ItemOptions}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</datalist>
+<form method="post" action="/documents/{{.Document.ID}}/lines" data-testid="lines-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
+  <input type="hidden" name="step" value="content">{{end}}
+  <table data-testid="lines" class="dense">
+    <thead><tr><th>#</th><th>As printed</th><th>Suggestion</th>{{if $open}}<th>Match</th>{{else}}<th>Resolution</th>{{end}}</tr></thead>
+    <tbody>{{range $pg.LineViews}}{{$v := .Values}}{{$k := .Index}}
+      <tr data-testid="line" data-line="{{$k}}" data-resolved="{{if .Resolved}}{{.Resolved.Disposition}}{{end}}">
+        <td>{{add $k 1}}</td>
+        <td>{{range $f := list "supplier_part_no" "devmoto_sku" "description" "color"}}<span data-field="{{$f}}">{{template "val" (dict "v" (index $v $f) "p" (printf "lines[%d].%s" $k $f) "c" $changed)}}</span> {{end}}
+          <br><span class="muted"><span data-field="quantity">{{template "val" (dict "v" $v.quantity "p" (printf "lines[%d].quantity" $k) "c" $changed)}}</span> <span data-field="unit_of_measure">{{$v.unit_of_measure.String}}</span> ×
+          <span data-field="unit_price">{{template "val" (dict "v" $v.unit_price "p" (printf "lines[%d].unit_price" $k) "c" $changed)}}</span> =
+          <span data-field="line_total">{{template "val" (dict "v" $v.line_total "p" (printf "lines[%d].line_total" $k) "c" $changed)}}</span></span>
+          <details><summary class="muted">all fields</summary><dl class="grid">{{range $pg.LineFields}}
+            <dt>{{.}}</dt><dd>{{template "val" (dict "v" (index $v .) "p" (printf "lines[%d].%s" $k .) "c" $changed)}}</dd>{{end}}</dl></details></td>
+        <td>{{with .Suggestion.Preselected}}<span class="badge" data-testid="preselected">{{.Method}}</span> {{.Reason}}{{end}}
+          {{range .Suggestion.Conflicts}}<div class="error" data-testid="conflict">{{.}}</div>{{end}}
+          {{if not .Suggestion.Preselected}}{{range .Candidates}}<div class="muted" data-testid="candidate"><code>{{.Ref}}</code> {{.Label}}</div>{{end}}{{end}}</td>
+        {{if $open}}<td>
+          {{$disp := .Disposition}}{{$ck := .ChargeKind}}<select name="d{{$k}}" data-testid="disposition"><option value="">— unresolved —</option>{{range $pg.Dispositions}}<option value="{{.}}" {{if eq . $disp}}selected{{end}}>{{.}}</option>{{end}}</select>
+          <input name="item{{$k}}" list="items" value="{{.ItemRef}}" placeholder="SKU" size="18" data-testid="item" title="{{.ItemLabel}}">
+          <input name="conv{{$k}}" value="{{.Conv}}" placeholder="units per purchase unit" size="6" data-testid="conv">
+          <input name="reason{{$k}}" value="{{with .Resolved}}{{.Reason}}{{end}}" placeholder="reason (excluded)" size="14" data-testid="reason">
+          <select name="charge{{$k}}" data-testid="charge-kind"><option value="">charge kind</option>{{range $pg.ChargeKinds}}<option {{if eq . $ck}}selected{{end}}>{{.}}</option>{{end}}</select>
+        </td>{{else}}<td>{{with .Resolved}}{{.Disposition}}{{end}} {{.ItemRef}}</td>{{end}}</tr>
+    {{end}}</tbody>
+  </table>
+{{if $open}}
+  <p class="muted">Conversion is inventory units per purchase unit: 1 for one-to-one, 10 for a pack of 10 sold singly, 1/2 for one side of a pair. It is never assumed.</p>
+  <p class="actions"><a class="button" href="/documents/{{.Document.ID}}/verify/supplier" data-testid="back">← Back</a>
+    <button type="submit" name="next" value="content" data-testid="lines-save">Save</button>
+    <button type="submit" class="primary" name="next" value="review" data-testid="lines-submit">Save and continue →</button></p>
+</form>{{end}}
 
 <h2>Charges and adjustments</h2>
 <table data-testid="charges">
   <thead><tr><th>#</th><th>Kind</th><th>Label</th><th>Amount</th></tr></thead>
-  <tbody>{{range $i, $c := .Charges}}
+  <tbody>{{range $i, $c := $d.Charges}}
     <tr data-testid="charge"><td>{{add $i 1}}</td><td>{{$c.Kind}}</td>
       <td>{{template "val" (dict "v" $c.LabelAsPrinted "p" (printf "charges[%d].label_as_printed" $i) "c" $changed)}}</td>
       <td data-field="amount">{{template "val" (dict "v" $c.Amount "p" (printf "charges[%d].amount" $i) "c" $changed)}}</td></tr>
   {{else}}<tr><td colspan="4">None printed.</td></tr>{{end}}</tbody>
 </table>
+{{if $d.Notes}}<h2>Notes from extraction</h2>
+<ul data-testid="notes">{{range $d.Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
 
-{{if .Notes}}<h2>Notes from extraction</h2>
-<ul data-testid="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
-{{end}}
+{{if $open}}
+<details {{if or .Duplicates (ne $pg.Currency "USD") (eq $d.Document.Kind "credit_note")}}open{{end}}><summary><h2 class="inline">Terms</h2> <span class="muted">duplicates, revisions, credit notes, exchange rate</span></summary>
+<form method="post" action="/documents/{{.Document.ID}}/terms" class="narrow" data-testid="terms-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
+  <input type="hidden" name="step" value="content"><input type="hidden" name="next" value="content">
+  {{$t := .Resolutions.Terms}}
+  {{if .Duplicates}}<p class="error" data-testid="duplicates">Invoice number already approved from this supplier: {{range .Duplicates}}#{{.ID}} ({{.Kind}}, {{.Date.Format "2006-01-02"}}{{if .Superseded}}, superseded{{end}}) {{end}}</p>{{end}}
+  <label>Supersedes invoice (revision, or the invoice replacing a proforma)
+    <select name="supersedes_invoice_id" data-testid="supersedes"><option value="0">—</option>{{range $pg.SupplierInvoices}}{{if not .SupersededByID}}<option value="{{.ID}}" {{if eq .ID $t.SupersedesInvoiceID}}selected{{end}}>#{{.ID}} {{.Kind}} {{.Number}} ({{.Date.Format "2006-01-02"}})</option>{{end}}{{end}}</select></label>
+  <label>Not a duplicate because <input name="not_duplicate_reason" maxlength="500" value="{{$t.NotDuplicate}}"></label>
+  {{if eq $d.Document.Kind "credit_note"}}<label>Credits invoice
+    <select name="credits_invoice_id" data-testid="credits"><option value="0">—</option>{{range $pg.SupplierInvoices}}<option value="{{.ID}}" {{if eq .ID $t.CreditsInvoiceID}}selected{{end}}>#{{.ID}} {{.Kind}} {{.Number}}</option>{{end}}</select></label>{{end}}
+  <fieldset><legend>Exchange rate (only for invoices not in USD)</legend>
+    <label>USD per 1 unit of the invoice currency <input name="fx_rate" value="{{$t.FXRate}}" data-testid="fx-rate"></label>
+    <label>Source <input name="fx_source" maxlength="500" value="{{$t.FXSource}}" placeholder="e.g. bank statement"></label>
+    <label>Rate date <input name="fx_date" value="{{$t.FXDate}}" placeholder="YYYY-MM-DD"></label>
+  </fieldset>
+  <button type="submit" data-testid="terms-submit">Save terms</button>
+</form></details>
 
-{{with .Review}}{{$rv := .}}{{$pg := $.Page}}
-<h2 id="approve">Approval</h2>
-{{if $pg.Approved}}<p class="notice" data-testid="approved-notice">Approved into costs.</p>{{end}}
-{{with $pg.ApprovalSaved}}<p class="notice" data-testid="approval-saved">{{.}}</p>{{end}}
-{{with $pg.ApprovalError}}<p class="error" data-testid="approval-error">{{.}}</p>{{end}}
-{{if .Invoice}}{{$inv := $pg.Invoice}}
+<details id="correct" {{if or $pg.CorrectPath $pg.Saved $pg.Error}}open{{end}}><summary><h2 class="inline">Correct a value</h2> <span class="muted">when the extraction misread the document</span></summary>
+{{if $pg.Saved}}<p class="notice" data-testid="saved">Correction saved.</p>{{end}}
+{{if $pg.Error}}<p class="error" data-testid="form-error">{{$pg.Error}}</p>{{end}}
+<form method="post" action="/documents/{{.Document.ID}}/corrections" class="narrow" data-testid="correct-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
+  <label>Field <input name="path" value="{{$pg.CorrectPath}}" required placeholder="e.g. lines[2].unit_price" data-testid="correct-path"></label>
+  <p class="muted">Use <code>lines[{{$pg.NextLine}}].…</code> to add a line, <code>charges[{{$pg.NextCharge}}].…</code> to add a charge. Kinds: document {{join $pg.DocumentKinds ", "}}; charge {{join $pg.ChargeKinds ", "}}.</p>
+  <label>Value as printed (empty = not printed) <input name="value" maxlength="2000" data-testid="correct-value"></label>
+  <label>Reason <input name="reason" required maxlength="500" data-testid="correct-reason"></label>
+  <button type="submit" class="primary" data-testid="correct-submit">Save correction</button>
+</form></details>
+{{else}}<p class="actions"><a class="button" href="/documents/{{.Document.ID}}/verify/supplier">← Back</a> <a class="button" href="/documents/{{.Document.ID}}/verify/review">Continue →</a></p>{{end}}
+
+{{if $pg.Edits}}<h2>Corrections</h2>
+<table data-testid="edits">
+  <thead><tr><th>Field</th><th>Was</th><th>Now</th><th>Reason</th><th>By</th></tr></thead>
+  <tbody>{{range $pg.Edits}}<tr><td><code>{{.Path}}</code></td><td>{{with .OldValue}}{{.}}{{else}}—{{end}}</td><td>{{with .NewValue}}{{.}}{{else}}(not printed){{end}}</td><td>{{.Reason}}</td><td>{{.EditedBy}}, {{when .EditedAt}}</td></tr>{{end}}</tbody>
+</table>{{end}}
+{{end}}{{end}}
+
+{{/* ---------- 4. Review ---------- */}}
+{{if eq $step "review"}}{{with .Review}}{{$open := and $review (not .Invoice) (not .Rejection)}}{{$d := .Draft}}
+<h2>Review</h2>
+<dl class="grid" data-testid="review-summary">
+  <dt>Supplier</dt><dd data-testid="review-supplier">{{with $pg.SupplierLabel}}{{.}}{{else}}<span class="badge warn">not chosen</span>{{end}} <a href="/documents/{{.Document.ID}}/verify/supplier" class="muted">change</a></dd>
+  <dt>Document</dt><dd>{{$d.Document.Kind}} {{$d.Header.invoice_number.String}}{{with $d.Header.revision.String}} rev {{.}}{{end}}, dated {{$d.Header.invoice_date.String}}</dd>
+  <dt>Total</dt><dd data-testid="review-total">{{$d.Header.invoice_total.String}} {{$pg.Currency}}{{with $d.Header.subtotal.String}} <span class="muted">(subtotal {{.}})</span>{{end}}</dd>
+  {{with .Resolutions.Terms.FXRate}}<dt>Exchange rate</dt><dd>{{.}} USD per {{$pg.Currency}}</dd>{{end}}
+</dl>
+<table data-testid="review-lines" class="dense">
+  <thead><tr><th>#</th><th>As printed</th><th>Resolution</th><th>Item</th><th>Qty × conversion</th><th>Line total</th><th>Unit cost (USD)</th></tr></thead>
+  <tbody>{{range $pg.LineViews}}{{$v := .Values}}
+    <tr data-testid="review-line" data-line="{{.Index}}"><td>{{add .Index 1}}</td><td>{{$v.devmoto_sku.String}} {{$v.description.String}}{{with $v.color.String}} · {{.}}{{end}}</td>
+      <td>{{with .Resolved}}{{.Disposition}}{{with .Reason}} — {{.}}{{end}}{{with .ChargeKind}} ({{.}}){{end}}{{else}}<span class="badge warn">unresolved</span>{{end}}</td>
+      <td>{{if and .Resolved (eq .Resolved.Disposition "matched")}}<code>{{.ItemRef}}</code> <span class="muted">{{.ItemLabel}}</span>{{end}}</td>
+      <td>{{if and .Resolved (eq .Resolved.Disposition "matched")}}{{$v.quantity.String}} × {{.Conv}}{{end}}</td>
+      <td>{{$v.line_total.String}}</td><td data-testid="preview-unit-cost">{{with .Preview}}{{.}}{{else}}—{{end}}</td></tr>
+  {{end}}</tbody>
+</table>
+{{if $d.Charges}}<p class="muted">Charges recorded with the invoice (allocated to landed cost in a later milestone): {{range $d.Charges}}{{.Kind}} {{.Amount.String}}; {{end}}</p>{{end}}
+
+<h3>Before saving {{if .Blocking}}<span class="badge warn" data-testid="blocking">needs attention</span>{{else}}<span class="badge" data-testid="no-blocking">ready</span>{{end}}</h3>
+<ul data-testid="review-blocking">{{range .Checks}}{{if eq .Severity "blocking"}}
+  <li data-testid="check" data-check="{{.Name}}"><span class="badge warn">blocking</span> {{.Message}} <a href="/documents/{{$pg.Doc.ID}}/verify/{{if eq .Name "supplier"}}supplier{{else}}content{{end}}{{with .Path}}?path={{.}}#correct{{end}}">fix</a></li>
+{{end}}{{else}}<li>No checks.</li>{{end}}{{if not .Blocking}}<li class="muted">Every check passes. Saving re-runs them all.</li>{{end}}</ul>
+
+{{if $open}}
+<div class="actions"><a class="button" href="/documents/{{.Document.ID}}/verify/content" data-testid="back">← Back</a>
+{{if $pg.CanApprove}}<form method="post" action="/documents/{{.Document.ID}}/approve" class="inline" data-testid="approve-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
+  <input type="hidden" name="version" value="{{.Version}}"><input type="hidden" name="idempotency_key" value="{{$pg.ApproveKey}}">
+  <button type="submit" class="primary" data-testid="approve" {{if .Blocking}}disabled title="Fix the blocking checks first"{{end}}>Save into costs</button>
+</form>{{end}}</div>
+{{if $pg.CanApprove}}<details><summary class="muted">reject this document</summary>
+<form method="post" action="/documents/{{.Document.ID}}/reject" class="inline" data-testid="reject-form">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
+  <input name="reason" required maxlength="500" placeholder="reason" data-testid="reject-reason"> <button type="submit" data-testid="reject">Reject</button>
+</form></details>
+{{else}}<p class="notice" data-testid="needs-approver">Your work is saved. An approver (cost approver role) saves this into costs.</p>{{end}}
+{{else if .Invoice}}<p><a href="/documents/{{.Document.ID}}">See the approved invoice</a></p>{{end}}
+{{end}}{{end}}
+{{end}}{{end}}
+
+{{define "approved"}}{{$pg := .Page}}{{$rv := $pg.Review}}{{$inv := $pg.Invoice}}
 <p class="notice" data-testid="invoice-approved">Approved as invoice #{{$inv.ID}} ({{$inv.Kind}}, {{$inv.Number}}{{with $inv.Revision}} rev {{.}}{{end}}) from <a href="/suppliers/{{$inv.SupplierID}}" data-testid="invoice-supplier">{{$inv.SupplierName}}</a>, dated {{$inv.Date.Format "2006-01-02"}}, by {{$inv.ApprovedBy}} at {{when $inv.ApprovedAt}}.
 {{with $inv.SupersedesInvoiceID}} Supersedes invoice #{{.}}.{{end}}{{with $inv.SupersededByID}} <strong>Superseded by invoice #{{.}}.</strong>{{end}}{{with $inv.CreditsInvoiceID}} Credits invoice #{{.}}.{{end}}
 {{with $inv.FXRate}} Rate {{.}} {{$inv.Currency}}→USD ({{with $inv.FXSource}}{{.}}{{end}}).{{end}}</p>
@@ -87,7 +225,7 @@
       {{if and $pg.CanApprove .Current}}<details><summary class="muted">correct</summary>
         <form method="post" action="/cost-records/{{.ID}}/correct" class="narrow" data-testid="correct-cost">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="document_id" value="{{$rv.Document.ID}}">
-          <label>Item (SKU, blank = keep) <input name="item" list="items"></label>
+          <label>Item (SKU, blank = keep) <input name="item"></label>
           <label>Conversion (blank = keep) <input name="conversion" placeholder="{{.Conv}}"></label>
           <label>Line total in {{.Currency}} (blank = keep) <input name="line_total" placeholder="{{.LineTotal}}"></label>
           <label>Reason <input name="reason" required maxlength="500"></label>
@@ -95,103 +233,7 @@
         </form></details>{{end}}</td></tr>
   {{else}}<tr><td colspan="8">No line was matched to an item.</td></tr>{{end}}</tbody>
 </table>
-{{else if .Rejection}}
-<p class="notice" data-testid="rejected">Rejected by {{.Rejection.RejectedBy}} at {{when .Rejection.RejectedAt}}: {{.Rejection.Reason}}</p>
-{{else if $review}}
-<p class="muted">Resolve the supplier and every line, then approve. Approval re-runs every check; nothing becomes a cost until then.</p>
-
-<h3>Supplier</h3>
-<form method="post" action="/documents/{{.Document.ID}}/supplier" class="narrow" data-testid="supplier-form">
-  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
-  {{$chosen := .SupplierID}}{{if not $chosen}}{{$chosen = .AliasSupplierID}}{{end}}
-  {{if .AliasSupplierID}}<p class="muted" data-testid="alias-match">The printed name matches a known supplier.</p>{{end}}
-  <label><input type="radio" name="mode" value="existing" {{if $chosen}}checked{{end}} data-testid="supplier-existing"> Existing supplier
-    <select name="supplier_id" data-testid="supplier-select"><option value="">—</option>{{range $pg.SupplierOptions}}<option value="{{.ID}}" {{if eq .ID $chosen}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-  <label><input type="radio" name="mode" value="new" {{if not $chosen}}checked{{end}} data-testid="supplier-new"> New supplier named
-    <input name="create_name" maxlength="200" value="{{with .Resolutions.Supplier}}{{if .CreateName}}{{.CreateName}}{{end}}{{else}}{{.Draft.Supplier.name.String}}{{end}}" data-testid="supplier-name"></label>
-  <button type="submit" data-testid="supplier-submit">Save supplier</button>
-  {{with .Resolutions.Supplier}}<span class="badge" data-testid="supplier-resolved">resolved{{if .CreateName}}: create “{{.CreateName}}”{{end}}</span>{{end}}
-</form>
-
-<h3>Lines</h3>
-<datalist id="items">{{range $pg.ItemOptions}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</datalist>
-<form method="post" action="/documents/{{.Document.ID}}/lines" data-testid="lines-form">
-  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
-  <table class="dense">
-    <thead><tr><th>#</th><th>As printed</th><th>Suggestion</th><th>Resolution</th></tr></thead>
-    <tbody>{{range $pg.LineViews}}{{$v := .Values}}{{$k := .Index}}
-      <tr data-testid="resolve-line" data-line="{{$k}}" data-resolved="{{if .Resolved}}{{.Resolved.Disposition}}{{end}}">
-        <td>{{add $k 1}}</td>
-        <td>{{with $v.supplier_part_no.String}}<code>{{.}}</code> {{end}}{{with $v.devmoto_sku.String}}<strong>{{.}}</strong> {{end}}{{$v.description.String}}{{with $v.color.String}} · {{.}}{{end}}<br><span class="muted">{{$v.quantity.String}} {{$v.unit_of_measure.String}} · {{$v.line_total.String}}</span></td>
-        <td>{{with .Suggestion.Preselected}}<span class="badge" data-testid="preselected">{{.Method}}</span> {{.Reason}}{{end}}
-          {{range .Suggestion.Conflicts}}<div class="error" data-testid="conflict">{{.}}</div>{{end}}
-          {{if not .Suggestion.Preselected}}{{range .Candidates}}<div class="muted" data-testid="candidate"><code>{{.Ref}}</code> {{.Label}}</div>{{end}}{{end}}</td>
-        <td>
-          {{$disp := .Disposition}}{{$ck := .ChargeKind}}<select name="d{{$k}}" data-testid="disposition"><option value="">— unresolved —</option>{{range $pg.Dispositions}}<option value="{{.}}" {{if eq . $disp}}selected{{end}}>{{.}}</option>{{end}}</select>
-          <input name="item{{$k}}" list="items" value="{{.ItemRef}}" placeholder="SKU" size="18" data-testid="item" title="{{.ItemLabel}}">
-          <input name="conv{{$k}}" value="{{.Conv}}" placeholder="units per purchase unit" size="6" data-testid="conv">
-          <input name="reason{{$k}}" value="{{with .Resolved}}{{.Reason}}{{end}}" placeholder="reason (excluded)" size="14" data-testid="reason">
-          <select name="charge{{$k}}" data-testid="charge-kind"><option value="">charge kind</option>{{range $pg.ChargeKinds}}<option {{if eq . $ck}}selected{{end}}>{{.}}</option>{{end}}</select>
-        </td></tr>
-    {{end}}</tbody>
-  </table>
-  <p class="muted">Conversion is inventory units per purchase unit: 1 for one-to-one, 10 for a pack of 10 sold singly, 1/2 for one side of a pair. It is never assumed.</p>
-  <button type="submit" data-testid="lines-submit">Save lines</button>
-</form>
-
-<h3>Terms</h3>
-<form method="post" action="/documents/{{.Document.ID}}/terms" class="narrow" data-testid="terms-form">
-  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
-  {{$t := .Resolutions.Terms}}
-  {{if .Duplicates}}<p class="error" data-testid="duplicates">Invoice number already approved from this supplier: {{range .Duplicates}}#{{.ID}} ({{.Kind}}, {{.Date.Format "2006-01-02"}}{{if .Superseded}}, superseded{{end}}) {{end}}</p>{{end}}
-  <label>Supersedes invoice (revision, or the invoice replacing a proforma)
-    <select name="supersedes_invoice_id" data-testid="supersedes"><option value="0">—</option>{{range $pg.SupplierInvoices}}{{if not .SupersededByID}}<option value="{{.ID}}" {{if eq .ID $t.SupersedesInvoiceID}}selected{{end}}>#{{.ID}} {{.Kind}} {{.Number}} ({{.Date.Format "2006-01-02"}})</option>{{end}}{{end}}</select></label>
-  <label>Not a duplicate because <input name="not_duplicate_reason" maxlength="500" value="{{$t.NotDuplicate}}"></label>
-  {{if eq .Draft.Document.Kind "credit_note"}}<label>Credits invoice
-    <select name="credits_invoice_id" data-testid="credits"><option value="0">—</option>{{range $pg.SupplierInvoices}}<option value="{{.ID}}" {{if eq .ID $t.CreditsInvoiceID}}selected{{end}}>#{{.ID}} {{.Kind}} {{.Number}}</option>{{end}}</select></label>{{end}}
-  <fieldset><legend>Exchange rate (only for invoices not in USD)</legend>
-    <label>USD per 1 unit of the invoice currency <input name="fx_rate" value="{{$t.FXRate}}" data-testid="fx-rate"></label>
-    <label>Source <input name="fx_source" maxlength="500" value="{{$t.FXSource}}" placeholder="e.g. bank statement"></label>
-    <label>Rate date <input name="fx_date" value="{{$t.FXDate}}" placeholder="YYYY-MM-DD"></label>
-  </fieldset>
-  <button type="submit" data-testid="terms-submit">Save terms</button>
-</form>
-
-{{if $pg.CanApprove}}
-<h3>Approve</h3>
-<form method="post" action="/documents/{{.Document.ID}}/approve" class="inline" data-testid="approve-form">
-  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
-  <input type="hidden" name="version" value="{{.Version}}"><input type="hidden" name="idempotency_key" value="{{$pg.ApproveKey}}">
-  <button type="submit" class="primary" data-testid="approve" {{if .Blocking}}title="Blocking checks remain"{{end}}>Approve into costs</button>
-</form>
-<form method="post" action="/documents/{{.Document.ID}}/reject" class="inline" data-testid="reject-form">
-  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
-  <input name="reason" required maxlength="500" placeholder="reason" data-testid="reject-reason"> <button type="submit" data-testid="reject">Reject</button>
-</form>
-{{else}}<p class="muted" data-testid="needs-approver">An approver (cost approver role) approves this document once it is resolved.</p>{{end}}
+<p><a href="/documents/{{$rv.Document.ID}}/verify/review">See the verification as approved</a></p>
 {{end}}
-{{end}}
-
-{{if and .Draft $review}}
-<h2 id="correct">Correct a value</h2>
-{{if .Saved}}<p class="notice" data-testid="saved">Correction saved.</p>{{end}}
-{{if .Error}}<p class="error" data-testid="form-error">{{.Error}}</p>{{end}}
-<form method="post" action="/documents/{{.Doc.ID}}/corrections" class="narrow" data-testid="correct-form">
-  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-  <input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
-  <label>Field <input name="path" value="{{.CorrectPath}}" required placeholder="e.g. lines[2].unit_price" data-testid="correct-path"></label>
-  <p class="muted">Use <code>lines[{{.NextLine}}].…</code> to add a line, <code>charges[{{.NextCharge}}].…</code> to add a charge. Kinds: document {{join .DocumentKinds ", "}}; charge {{join .ChargeKinds ", "}}.</p>
-  <label>Value as printed (empty = not printed) <input name="value" maxlength="2000" data-testid="correct-value"></label>
-  <label>Reason <input name="reason" required maxlength="500" data-testid="correct-reason"></label>
-  <button type="submit" class="primary" data-testid="correct-submit">Save correction</button>
-</form>
-{{end}}
-
-{{if .Edits}}<h2>Corrections</h2>
-<table data-testid="edits">
-  <thead><tr><th>Field</th><th>Was</th><th>Now</th><th>Reason</th><th>By</th></tr></thead>
-  <tbody>{{range .Edits}}<tr><td><code>{{.Path}}</code></td><td>{{with .OldValue}}{{.}}{{else}}—{{end}}</td><td>{{with .NewValue}}{{.}}{{else}}(not printed){{end}}</td><td>{{.Reason}}</td><td>{{.EditedBy}}, {{when .EditedAt}}</td></tr>{{end}}</tbody>
-</table>{{end}}
-{{end}}{{end}}
 
 {{define "val"}}{{$v := index . "v"}}{{if eq $v.Presence "missing"}}<span class="muted">—</span>{{else}}<span class="val {{if eq $v.Confidence "low"}}low{{end}}" title="{{$v.Presence}}{{with $v.Page}}, page {{.}}{{end}}{{with $v.Evidence}}: {{.}}{{end}} ({{$v.Confidence}} confidence)">{{$v.String}}</span>{{if ne $v.Presence "explicit"}} <span class="badge">{{$v.Presence}}</span>{{end}}{{end}}{{if index (index . "c") (index . "p")}} <span title="corrected" data-testid="corrected">✎</span>{{end}}{{end}}

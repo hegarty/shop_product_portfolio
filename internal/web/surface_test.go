@@ -159,7 +159,8 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 	prodNum := strings.TrimPrefix(fixtures.ProdKit, "gid://shopify/Product/")
 	for _, p := range []string{"/", "/healthz", "/readyz", "/static/app.css", "/login", "/catalog", "/catalog?page=2", "/catalog/products/" + prodNum,
 		"/inventory-items/" + itemNum, "/skus", "/skus/new", "/skus/1", "/suppliers", "/suppliers/new", "/suppliers/1", "/suppliers/1?page=2",
-		"/documents", "/documents/new", "/documents/1", "/documents/1/file", "/documents/1?path=lines[0].color"} {
+		"/documents", "/documents/new", "/documents/1", "/documents/1/file", "/documents/1/verify/supplier", "/documents/1/verify/content",
+		"/documents/1/verify/content?path=lines[0].color", "/documents/1/verify/review"} {
 		if code, _ := get(t, admin, p); code >= 400 {
 			t.Errorf("GET %s: %d", p, code)
 		}
@@ -246,7 +247,7 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 		r := admin.Post(t, "/documents/3/terms", url.Values{"extraction_id": {"3"}, "not_duplicate_reason": {"first invoice"}})
 		_ = r.Body.Close()
 	})
-	_, page := get(t, admin, "/documents/3")
+	_, page := get(t, admin, "/documents/3/verify/review")
 	m := regexp.MustCompile(`name="version" value="([^"]+)"`).FindStringSubmatch(page)
 	if m == nil {
 		t.Fatal("no review version on the page")
@@ -275,7 +276,7 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 		_ = r.Body.Close()
 	})
 	before = counts(t, e)
-	for _, p := range []string{"/documents/3", "/documents/1", "/suppliers/1", "/suppliers/3", "/inventory-items/" + itemNum} {
+	for _, p := range []string{"/documents/3", "/documents/3/verify/review", "/documents/1", "/documents/1/verify/content", "/suppliers/1", "/suppliers/3", "/inventory-items/" + itemNum} {
 		if code, _ := get(t, admin, p); code >= 400 {
 			t.Errorf("GET %s: %d", p, code)
 		}

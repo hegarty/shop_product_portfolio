@@ -30,6 +30,7 @@ func (s *Server) documentRoutes() []Route {
 		{Method: "POST", Pattern: "/documents", Perm: auth.DocumentUpload, Write: WriteOperator, Workflow: "document-upload",
 			MaxBody: documents.MaxBytes + 1<<20, handle: s.documentUpload},
 		{Method: "GET", Pattern: "/documents/{id}", Perm: auth.FinanceRead, handle: s.documentDetail},
+		{Method: "GET", Pattern: "/documents/{id}/verify/{step}", Perm: auth.FinanceRead, handle: s.documentStep},
 		{Method: "GET", Pattern: "/documents/{id}/file", Perm: auth.FinanceRead, handle: s.documentFile},
 		{Method: "POST", Pattern: "/documents/{id}/retry", Perm: auth.DocumentUpload, Write: WriteOperator, Workflow: "document-upload", handle: s.documentRetry},
 		{Method: "POST", Pattern: "/documents/{id}/manual", Perm: auth.CostReview, Write: WriteOperator, Workflow: "document-review", handle: s.documentManual},
@@ -105,6 +106,21 @@ type reviewLine struct {
 }
 
 func (s *Server) documentDetail(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	s.documentPage(w, r, sess, "overview")
+}
+
+// documentStep is one screen of the verification flow (supplier, invoice
+// content, review); the overview is /documents/{id}.
+func (s *Server) documentStep(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	step := r.PathValue("step")
+	if step == "overview" || !validStep(step) {
+		s.fail(w, r, sess, http.StatusNotFound, "No such step.")
+		return
+	}
+	s.documentPage(w, r, sess, step)
+}
+
+func (s *Server) documentPage(w http.ResponseWriter, r *http.Request, sess *auth.Session, step string) {
 	id, ok := docID(r)
 	if !ok {
 		s.fail(w, r, sess, http.StatusNotFound, "Document not found.")
@@ -118,7 +134,7 @@ func (s *Server) documentDetail(w http.ResponseWriter, r *http.Request, sess *au
 		s.internal(w, r, sess, err)
 		return
 	}
-	data := map[string]any{"Doc": d, "Duplicate": r.URL.Query().Get("duplicate") == "1",
+	data := map[string]any{"Doc": d, "Step": step, "Steps": steps(d.ID), "Duplicate": r.URL.Query().Get("duplicate") == "1",
 		"Saved": r.URL.Query().Get("saved") == "1", "Error": r.URL.Query().Get("error"),
 		"CorrectPath": r.URL.Query().Get("path"),
 		"Headers":     extraction.HeaderFields, "SupplierFields": extraction.SupplierFields, "LineFields": extraction.LineFields,
@@ -128,6 +144,10 @@ func (s *Server) documentDetail(w http.ResponseWriter, r *http.Request, sess *au
 	rv, err := s.Costs.Review(r.Context(), id)
 	switch {
 	case errors.Is(err, documents.ErrNoExtraction):
+		if step != "overview" {
+			s.fail(w, r, sess, http.StatusNotFound, "This document has no draft to verify yet.")
+			return
+		}
 	case err != nil:
 		s.internal(w, r, sess, err)
 		return
@@ -227,7 +247,7 @@ func (s *Server) documentCorrect(w http.ResponseWriter, r *http.Request, sess *a
 		return
 	}
 	back := func(msg string) {
-		http.Redirect(w, r, fmt.Sprintf("/documents/%d?error=%s#correct", id, url.QueryEscape(msg)), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
+		http.Redirect(w, r, fmt.Sprintf("/documents/%d/verify/content?error=%s#correct", id, url.QueryEscape(msg)), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
 	}
 	xid, err := strconv.ParseInt(r.PostFormValue("extraction_id"), 10, 64)
 	if err != nil {
@@ -291,6 +311,6 @@ func (s *Server) documentCorrect(w http.ResponseWriter, r *http.Request, sess *a
 	case err != nil:
 		s.internal(w, r, sess, err)
 	default:
-		http.Redirect(w, r, fmt.Sprintf("/documents/%d?saved=1#correct", id), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
+		http.Redirect(w, r, fmt.Sprintf("/documents/%d/verify/content?saved=1#correct", id), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
 	}
 }

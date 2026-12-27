@@ -50,3 +50,11 @@ form.inline { display:inline-block; margin-right:8px; }
 table.dense td, table.dense th { padding:3px 6px; font-size:13px; }
 tr.sub td { border-top:none; padding-top:0; }
 .val.low { background:var(--warnbg); }
+/* Verification steps (document → supplier → invoice content → review). */
+nav.steps { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0 16px; }
+nav.steps a { padding:6px 12px; border:1px solid var(--line); border-radius:6px; color:var(--muted); text-decoration:none; }
+nav.steps a.current { border-color:var(--accent); color:var(--accent); font-weight:600; }
+.actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:16px 0; }
+.actions .button:not(.primary), .actions button:not(.primary) { background:var(--bg); color:var(--fg); border-color:var(--line); }
+button[disabled] { opacity:.5; cursor:not-allowed; }
+summary h2.inline { display:inline; font-size:1.1em; }
