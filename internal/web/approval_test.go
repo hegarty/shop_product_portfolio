@@ -1,14 +1,17 @@
 package web_test
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/harness"
+	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 )
 
 // TestAuthorization_ApprovalWorkflows (ADR 0010): resolving a draft needs
@@ -65,10 +68,12 @@ func TestAuthorization_ApprovalWorkflows(t *testing.T) {
 	}{
 		{harness.FinanceViewer, false, false}, {harness.Reviewer, true, false}, {harness.Approver, true, true}, {harness.Admin, true, true},
 	} {
-		_, page := get(t, app.Login(t, c.op), "/documents/1")
-		if strings.Contains(page, `data-testid="lines-form"`) != c.resolve || strings.Contains(page, `data-testid="approve-form"`) != c.approve {
+		cl := app.Login(t, c.op)
+		_, content := get(t, cl, "/documents/1/verify/content")
+		_, review := get(t, cl, "/documents/1/verify/review")
+		if strings.Contains(content, `data-testid="lines-form"`) != c.resolve || strings.Contains(review, `data-testid="approve-form"`) != c.approve {
 			t.Errorf("%s: resolve form %v (want %v), approve form %v (want %v)", c.op,
-				strings.Contains(page, `data-testid="lines-form"`), c.resolve, strings.Contains(page, `data-testid="approve-form"`), c.approve)
+				strings.Contains(content, `data-testid="lines-form"`), c.resolve, strings.Contains(review, `data-testid="approve-form"`), c.approve)
 		}
 	}
 
@@ -81,5 +86,49 @@ func TestAuthorization_ApprovalWorkflows(t *testing.T) {
 	}
 	if _, page := get(t, ap, "/documents/1"); strings.Contains(page, `data-testid="invoice-approved"`) {
 		t.Error("a stale approval approved the document")
+	}
+}
+
+// TestSupplierForm_DefaultsToNewWhenNothingMatches: with no supplier the
+// printed name resolves to, the form preselects "New supplier named" (with
+// the printed name), so saving it as rendered creates the resolution; once
+// a supplier matches by alias, "Existing supplier" is preselected instead.
+func TestSupplierForm_DefaultsToNewWhenNothingMatches(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartApp()
+	e.Extracted(extractiontest.ApprovableInvoice("FORM-1"), "invoice")
+	rv := app.Login(t, harness.Reviewer)
+	_, page := get(t, rv, "/documents/1/verify/supplier")
+	checked := regexp.MustCompile(`<input type="radio" name="mode" value="(\w+)" checked`)
+	if m := checked.FindAllStringSubmatch(page, -1); len(m) != 1 || m[0][1] != "new" {
+		t.Fatalf("checked supplier mode = %v, want only \"new\"", m)
+	}
+	// Submit exactly what the rendered form holds.
+	res := rv.Post(t, "/documents/1/supplier", url.Values{"extraction_id": {"1"}, "mode": {"new"}, "supplier_id": {""},
+		"create_name": {"Example Alloy Parts Co., Ltd."}, "step": {"supplier"}, "next": {"content"}})
+	_ = res.Body.Close()
+	if loc := res.Header.Get("Location"); !strings.HasPrefix(loc, "/documents/1/verify/content?asaved=") {
+		t.Fatalf("save supplier as rendered: %s", loc)
+	}
+	// Choosing "existing" with nothing selected explains what to do.
+	res = rv.Post(t, "/documents/1/supplier", url.Values{"extraction_id": {"1"}, "mode": {"existing"}, "supplier_id": {""}, "step": {"supplier"}, "next": {"content"}})
+	_ = res.Body.Close()
+	if loc, _ := url.QueryUnescape(res.Header.Get("Location")); !strings.HasPrefix(loc, "/documents/1/verify/supplier?aerror=") || !strings.Contains(loc, "New supplier named") {
+		t.Errorf("empty existing choice message: %s", loc)
+	}
+	// A supplier the printed name matches by alias is preselected as existing.
+	sup, _, err := e.Suppliers().Create(context.Background(), suppliers.CreateRequest{Name: "Alloy", IdempotencyKey: "s", Actor: "op"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Suppliers().AddAlias(context.Background(), sup.ID, "Example Alloy Parts Co Ltd", "op"); err != nil {
+		t.Fatal(err)
+	}
+	f := extractiontest.ApprovableInvoice("FORM-2")
+	e.Extracted(f, "invoice")
+	_, page = get(t, rv, "/documents/2/verify/supplier")
+	if m := checked.FindAllStringSubmatch(page, -1); len(m) != 1 || m[0][1] != "existing" {
+		t.Errorf("alias match: checked supplier mode = %v, want only \"existing\"", m)
 	}
 }

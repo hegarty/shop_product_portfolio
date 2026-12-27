@@ -510,6 +510,12 @@ func TestBrowser_UploadAndReviewDocument(t *testing.T) {
 	if st := u.text(`[data-testid=document-status]`); st != "extracted" {
 		t.Fatalf("status after extraction %q", st)
 	}
+	// Overview → Verify now → supplier step → invoice content step.
+	u.clickNav(`[data-testid=verify-now]`)
+	if u.path() != "/documents/1/verify/supplier" || !u.has(`[data-testid=printed-supplier]`) {
+		t.Fatalf("verify now went to %s", u.path())
+	}
+	u.clickNav(`[data-testid=step-content]`)
 	// Extraction checks pass; approval checks block until the draft is resolved (ADR 0010).
 	if !u.has(`[data-testid=blocking]`) || len(u.texts(`[data-testid=line]`)) != 6 {
 		t.Fatal("draft not shown with 6 lines, blocked until resolved")
@@ -518,12 +524,13 @@ func TestBrowser_UploadAndReviewDocument(t *testing.T) {
 		t.Fatalf("anomaly note %q", n)
 	}
 
+	u.pg().MustElement(`#correct summary`).MustClick()
 	u.fill(`[data-testid=correct-path]`, "lines[2].color")
 	u.fill(`[data-testid=correct-value]`, "Silver")
 	u.fill(`[data-testid=correct-reason]`, "photo shows silver, as the SKU says")
 	u.clickNav(`[data-testid=correct-submit]`)
-	if !u.has(`[data-testid=saved]`) {
-		t.Fatal("correction not confirmed")
+	if !u.has(`[data-testid=saved]`) || u.path() != "/documents/1/verify/content" {
+		t.Fatal("correction not confirmed on the content step")
 	}
 	u.reload()
 	cell := u.text(`[data-testid=line][data-line="2"] [data-field=color]`)
@@ -533,13 +540,18 @@ func TestBrowser_UploadAndReviewDocument(t *testing.T) {
 
 	fv := open(t, app, harness.FinanceViewer)
 	fv.goTo("/documents/1")
-	if fv.has(`[data-testid=correct-form]`) || !fv.has(`[data-testid=lines]`) {
-		t.Fatal("finance viewer should see the draft without the correction form")
+	if fv.has(`[data-testid=verify-now]`) || !fv.has(`[data-testid=view-draft]`) {
+		t.Fatal("finance viewer: want a read-only view of the draft, not Verify now")
+	}
+	fv.clickNav(`[data-testid=view-draft]`)
+	if fv.has(`[data-testid=correct-form]`) || fv.has(`[data-testid=lines-form]`) || !fv.has(`[data-testid=lines]`) {
+		t.Fatal("finance viewer should see the draft without the forms")
 	}
 }
 
-// TestBrowser_ResolveAndApproveInvoice (ADR 0010): a reviewer resolves the
-// supplier (new) and every line in the browser: exact SKUs are preselected,
+// TestBrowser_ResolveAndApproveInvoice (ADR 0010): a reviewer walks the
+// verification screens (document → supplier → invoice content → review),
+// resolving the supplier (new) and every line: exact SKUs are preselected,
 // a SKU-less pack line is matched by hand with its conversion, a sample is
 // excluded. The reviewer cannot approve; an approver does, and sees exact
 // unit costs; the supplier page shows the relationships the invoice opened.
@@ -551,20 +563,24 @@ func TestBrowser_ResolveAndApproveInvoice(t *testing.T) {
 
 	rv := open(t, app, harness.Reviewer)
 	rv.goTo("/documents/1")
-	if !rv.has(`[data-testid=blocking]`) {
-		t.Fatal("an unresolved draft should block")
+	rv.clickNav(`[data-testid=verify-now]`)
+
+	// Screen 2: supplier. Nothing matches, so "new" is preselected with the printed name.
+	if !rv.pg().MustElement(`[data-testid=supplier-new]`).MustProperty("checked").Bool() {
+		t.Fatal("new supplier not preselected")
 	}
-	rv.pg().MustElement(`[data-testid=supplier-new]`).MustClick()
 	if got := rv.pg().MustElement(`[data-testid=supplier-name]`).MustProperty("value").String(); got != "Example Alloy Parts Co., Ltd." {
 		t.Fatalf("new supplier name prefilled %q", got)
 	}
 	rv.fill(`[data-testid=supplier-name]`, "Example Alloy Parts")
 	rv.clickNav(`[data-testid=supplier-submit]`)
-	if !rv.has(`[data-testid=supplier-resolved]`) {
-		t.Fatal("supplier not resolved")
+
+	// Screen 3: invoice content.
+	if rv.path() != "/documents/1/verify/content" || !rv.has(`[data-testid=approval-saved]`) {
+		t.Fatalf("supplier not saved, or not continued to content (%s): %q", rv.path(), rv.text(`[data-testid=approval-error]`))
 	}
 	line := func(i int, sel string) string {
-		return fmt.Sprintf(`[data-testid=resolve-line][data-line="%d"] [data-testid=%s]`, i, sel)
+		return fmt.Sprintf(`[data-testid=line][data-line="%d"] [data-testid=%s]`, i, sel)
 	}
 	for _, i := range []int{0, 1} {
 		if !rv.has(line(i, "preselected")) {
@@ -581,15 +597,27 @@ func TestBrowser_ResolveAndApproveInvoice(t *testing.T) {
 	rv.choose(line(3, "disposition"), "excluded")
 	rv.fill(line(3, "reason"), "sample, not stocked")
 	rv.clickNav(`[data-testid=lines-submit]`)
-	if !rv.has(`[data-testid=approval-saved]`) {
-		t.Fatalf("lines not saved: %q", rv.text(`[data-testid=approval-error]`))
+
+	// Screen 4: review. Previews show the unit costs approval would record.
+	if rv.path() != "/documents/1/verify/review" {
+		t.Fatalf("lines not saved, or not continued to review (%s): %q", rv.path(), rv.text(`[data-testid=approval-error]`))
+	}
+	if got := strings.Join(rv.texts(`[data-testid=preview-unit-cost]`), " "); got != "8.6900 5.0000 1.0000 —" {
+		t.Fatalf("unit cost previews %q", got)
+	}
+	if !strings.Contains(rv.text(`[data-testid=review-supplier]`), "Example Alloy Parts") {
+		t.Fatal("review does not show the chosen supplier")
 	}
 	if rv.has(`[data-testid=blocking]`) || rv.has(`[data-testid=approve]`) || !rv.has(`[data-testid=needs-approver]`) {
-		t.Fatal("resolved draft: want no blocking checks and no approve button for a reviewer")
+		t.Fatal("resolved draft: want ready, and no save button for a reviewer")
+	}
+	rv.clickNav(`[data-testid=back]`)
+	if rv.path() != "/documents/1/verify/content" {
+		t.Fatalf("back from review went to %s", rv.path())
 	}
 
 	ap := open(t, app, harness.Approver)
-	ap.goTo("/documents/1")
+	ap.goTo("/documents/1/verify/review")
 	ap.clickNav(`[data-testid=approve]`)
 	if !ap.has(`[data-testid=invoice-approved]`) {
 		t.Fatalf("not approved: %q", ap.text(`[data-testid=approval-error]`))

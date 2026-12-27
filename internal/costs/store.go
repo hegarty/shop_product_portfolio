@@ -245,7 +245,7 @@ func (s *Store) Resolve(ctx context.Context, req ResolveRequest) error {
 		c.CreateName = strings.Join(strings.Fields(c.CreateName), " ")
 		switch {
 		case (c.SupplierID == 0) == (c.CreateName == ""):
-			return fmt.Errorf("%w: choose a supplier or name a new one", ErrInvalid)
+			return fmt.Errorf("%w: choose a supplier from the list, or select “New supplier named” and enter its name", ErrInvalid)
 		case len(c.CreateName) > 200:
 			return fmt.Errorf("%w: supplier name is longer than 200 characters", ErrInvalid)
 		case c.SupplierID != 0:

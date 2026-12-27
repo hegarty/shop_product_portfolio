@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/documents"
+	"github.com/hegarty/shop_product_portfolio/internal/economics"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction"
 	"github.com/hegarty/shop_product_portfolio/internal/matching"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
@@ -76,6 +78,7 @@ type lineView struct {
 	Conv        string // prefilled conversion: resolved, else from a mapping; never defaulted
 	Disposition string // prefilled: resolved, else "matched" when preselected
 	ChargeKind  string // resolved charge kind
+	Preview     string // review: the unit cost approval would record (USD, 4 dp)
 	Candidates  []itemOption
 }
 
@@ -101,6 +104,7 @@ func (s *Server) reviewView(rv *costs.Review) []lineView {
 				v.Conv = costs.Conversion{Num: p.Numerator, Den: p.Denominator}.String()
 			}
 		}
+		v.Preview = previewCost(rv, i)
 		for _, c := range v.Suggestion.Candidates {
 			if it, ok := ix.Item(c.ItemID); ok {
 				v.Candidates = append(v.Candidates, itemOption{Ref: itemRef(it), Label: itemLabel(it) + " · " + c.Reason})
@@ -109,6 +113,34 @@ func (s *Server) reviewView(rv *costs.Review) []lineView {
 		out[i] = v
 	}
 	return out
+}
+
+// previewCost is the unit cost approving line i would record, or "" when
+// it cannot be computed yet (unmatched, unparseable, or no rate).
+func previewCost(rv *costs.Review, i int) string {
+	c, ok := rv.Resolutions.Lines[i]
+	if !ok || c.Disposition != costs.Matched || !c.Conversion().Valid() {
+		return ""
+	}
+	l := rv.Draft.Lines[i]
+	qty, okQ := costs.Quantity(l["quantity"].String())
+	total, okT := costs.Amount(l["line_total"].String())
+	if !okQ || !okT || qty.Sign() <= 0 {
+		return ""
+	}
+	var fx *big.Rat
+	if cur, _ := costs.Currency(rv.Draft.Header["currency"].String()); cur != costs.ShopCurrency {
+		r, ok := costs.Amount(rv.Resolutions.Terms.FXRate)
+		if !ok || r.Sign() <= 0 {
+			return "needs an exchange rate"
+		}
+		fx = r
+	}
+	u, err := costs.UnitCost(total, fx, costs.InventoryQty(qty, c.Conversion()))
+	if err != nil {
+		return ""
+	}
+	return economics.Format(u, 4)
 }
 
 // reviewData adds the M3 review state to the document page.
@@ -130,6 +162,18 @@ func (s *Server) reviewData(r *http.Request, sess *auth.Session, rv *costs.Revie
 		return err
 	}
 	data["SupplierOptions"] = sups
+	if c := rv.Resolutions.Supplier; c != nil {
+		if c.CreateName != "" {
+			data["SupplierLabel"] = "new supplier “" + c.CreateName + "”"
+		}
+		for _, sp := range sups {
+			if sp.ID == rv.SupplierID && rv.SupplierID != 0 {
+				data["SupplierLabel"] = sp.Name
+			}
+		}
+	}
+	cur, _ := costs.Currency(rv.Draft.Header["currency"].String())
+	data["Currency"] = cur
 	if rv.SupplierID != 0 {
 		invs, err := s.Costs.SupplierInvoices(r.Context(), rv.SupplierID)
 		if err != nil {
@@ -151,13 +195,51 @@ func (s *Server) reviewData(r *http.Request, sess *auth.Session, rv *costs.Revie
 	return nil
 }
 
-// backTo redirects to the document's approval section with a message.
+// Verification steps, in order. The overview is /documents/{id}.
+type stepLink struct{ Name, Label, URL string }
+
+var stepNames = []string{"overview", "supplier", "content", "review"}
+
+func validStep(s string) bool {
+	for _, n := range stepNames {
+		if n == s {
+			return true
+		}
+	}
+	return false
+}
+
+func stepPath(id int64, step string) string {
+	if step == "" || step == "overview" || !validStep(step) {
+		return fmt.Sprintf("/documents/%d", id)
+	}
+	return fmt.Sprintf("/documents/%d/verify/%s", id, step)
+}
+
+func steps(id int64) []stepLink {
+	labels := map[string]string{"overview": "Document", "supplier": "Supplier", "content": "Invoice content", "review": "Review and save"}
+	out := make([]stepLink, len(stepNames))
+	for i, n := range stepNames {
+		out[i] = stepLink{Name: n, Label: labels[n], URL: stepPath(id, n)}
+	}
+	return out
+}
+
+// backTo redirects after a verification form: on success to the form's
+// "next" step, otherwise back to its "step" (both checked against the step
+// list; anything else is the overview).
 func backTo(w http.ResponseWriter, r *http.Request, id int64, key, msg string) {
+	step := r.PostFormValue("step")
+	if key == "asaved" {
+		if n := r.PostFormValue("next"); validStep(n) {
+			step = n
+		}
+	}
 	q := ""
 	if msg != "" {
 		q = "?" + key + "=" + url.QueryEscape(msg)
 	}
-	http.Redirect(w, r, fmt.Sprintf("/documents/%d%s#approve", id, q), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
+	http.Redirect(w, r, stepPath(id, step)+q, http.StatusSeeOther) //nolint:gosec // G710: same-site path from a parsed integer ID and a fixed step name
 }
 
 func formInt(r *http.Request, name string) int64 {

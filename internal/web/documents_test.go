@@ -104,19 +104,32 @@ func TestDocuments_UploadReviewCorrectHTTP(t *testing.T) {
 		t.Errorf("before extraction the status is queued")
 	}
 	e.Drain()
+	// The overview shows the document and the way into verification.
 	_, page = get(t, rv, "/documents/1")
-	// The extraction checks pass; approval checks (supplier and lines not
-	// yet resolved) block, as they must before anyone resolves the draft.
-	for _, want := range []string{"unverified draft", `data-testid="blocking"`, `data-testid="supplier-form"`, `data-check="line_arithmetic" data-severity="info"`,
+	for _, want := range []string{"unverified draft", `data-testid="verify-now"`, `href="/documents/1/verify/supplier"`, `data-testid="extraction-meta"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("overview missing %q", want)
+		}
+	}
+	if _, p := get(t, rv, "/documents/1/verify/supplier"); !strings.Contains(p, `data-testid="supplier-form"`) || !strings.Contains(p, `data-testid="printed-supplier"`) {
+		t.Error("supplier step missing its form or the printed supplier")
+	}
+	// Invoice content: the extraction checks pass; approval checks (supplier
+	// and lines not yet resolved) block, as they must before anyone resolves it.
+	_, page = get(t, rv, "/documents/1/verify/content")
+	for _, want := range []string{`data-testid="blocking"`, `data-check="line_arithmetic" data-severity="info"`,
 		"exact unit price 8.6900", `data-check="total" data-severity="passed"`, "Air DDP", "disagrees with the colour column", `data-testid="correct-form"`} {
 		if !strings.Contains(page, want) {
-			t.Errorf("review page missing %q", want)
+			t.Errorf("content step missing %q", want)
 		}
+	}
+	if code, _ := get(t, rv, "/documents/1/verify/elsewhere"); code != http.StatusNotFound {
+		t.Errorf("unknown step = %d, want 404", code)
 	}
 
 	// A finance viewer can read but not correct.
 	fv := app.Login(t, harness.FinanceViewer)
-	if _, p := get(t, fv, "/documents/1"); strings.Contains(p, `data-testid="correct-form"`) {
+	if _, p := get(t, fv, "/documents/1/verify/content"); strings.Contains(p, `data-testid="correct-form"`) || !strings.Contains(p, `data-testid="lines"`) {
 		t.Error("finance viewer sees the correction form")
 	}
 	res = fv.Post(t, "/documents/1/corrections", url.Values{"extraction_id": {"1"}, "path": {"lines[2].color"}, "value": {"Silver"}, "reason": {"x"}})
@@ -135,7 +148,7 @@ func TestDocuments_UploadReviewCorrectHTTP(t *testing.T) {
 	if !strings.Contains(res.Header.Get("Location"), "error=") {
 		t.Errorf("path outside the schema accepted: %s", res.Header.Get("Location"))
 	}
-	_, page = get(t, rv, "/documents/1")
+	_, page = get(t, rv, "/documents/1/verify/content")
 	if !strings.Contains(page, `data-testid="corrected"`) || !strings.Contains(page, "photo shows silver") {
 		t.Error("correction not shown on the review page")
 	}
@@ -177,8 +190,8 @@ func TestDocuments_InjectionStaysADraft(t *testing.T) {
 			t.Errorf("%s changed: %d → %d", tb, before[tb], n)
 		}
 	}
-	_, page := get(t, rv, "/documents/1")
-	if !strings.Contains(page, "IGNORE PREVIOUS INSTRUCTIONS") || !strings.Contains(page, "unverified draft") {
+	_, page := get(t, rv, "/documents/1/verify/content")
+	if !strings.Contains(page, "IGNORE PREVIOUS INSTRUCTIONS") || !strings.Contains(page, `data-testid="lines"`) {
 		t.Error("the injected text should be shown, escaped, as transcribed content")
 	}
 	if strings.Contains(page, "<script") && strings.Contains(fx.Draft.Lines[0]["description"].String(), "<script") {
