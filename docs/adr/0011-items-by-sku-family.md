@@ -105,6 +105,17 @@ item's Shopify product titles:
 The spelled-out category and item segments ("Foot pegs · Bracket") remain as a secondary
 label. Names are computed at read time, so renaming a product in Shopify renames the item.
 
+### Amendment 2026-12-28: stock from one location (owner decision J5)
+On hand and available on the item pages, and the stock value at cost built from them,
+come from **one Shopify location: NJ Warehouse**.
+- The location is configuration (`STOCK_LOCATION`, set in eks-prod-gitops), matched to a
+  Shopify location name case-insensitively. Unset means all locations (the earlier
+  behaviour, and the test default).
+- Both pages say which location the numbers cover.
+- If the name matches no location, nothing is counted: the pages show "no data", not
+  zero, and a notice that lists the real location names.
+- The inventory item page still shows every location separately.
+
 ## Consequences
 - An item page exists today for every guideline-built SKU family. Coverage depends on how
   many live SKUs follow the guideline. `/items` shows the count ("N of M active variants
@@ -118,5 +129,7 @@ Acceptance row J1:
 - `TestParse_GroupsByCategoryAndItemNotVariation`;
 - `TestItems_GroupVariantsBySKUFamilyAcrossProducts`;
 - `TestItemTitle_SharedWordsWithoutFitment`.
+
+Acceptance row J2: `TestItems_StockFromTheConfiguredLocationOnly`.
 
 Both GET routes are in `TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables`.

@@ -40,6 +40,8 @@ type Env struct {
 	// Financial documents (M2): in-memory blobs and a scripted model.
 	Blobs *documents.Memory
 	Model *extractiontest.Fake
+	// StockLocation is passed to apps started afterwards (STOCK_LOCATION).
+	StockLocation string
 }
 
 // New builds an environment with the fixture catalog and BOM.

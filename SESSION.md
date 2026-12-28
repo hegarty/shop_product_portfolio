@@ -3,7 +3,16 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-28** (staging and production run `v20261228-3ee0274fd72d`, names and revision fix; schema version 6. Item pages (ADR 0011, #50) in production as `v20261228-4cfdb1aa29c2`; item names on `feat/item-names`.)
+**Last updated: 2026-12-28** (staging and production run `v20261228-3ee0274fd72d`, names and revision fix; schema version 6. Item pages and names (ADR 0011, #50, #51) in production as `v20261228-3df3efcbd433`; NJ Warehouse stock on `feat/stock-location`.)
+
+## Item stock from NJ Warehouse (2026-12-28, `feat/stock-location`, ADR 0011 J5)
+- **Asked for:** on hand and available on the item pages from the NJ Warehouse location only.
+- **Built:**
+  - `STOCK_LOCATION` (a Shopify location name, case-insensitive) limits the item totals and the stock value. Unset means all locations.
+  - The pages state the location. An unknown name counts nothing and lists the real location names.
+  - Set in eks-prod-gitops for staging and production with the promotion.
+- **Tests:** row J2. **`make verify` (2026-12-28): PASS**; golangci-lint: 0 issues.
+- **Item names (#51)** are in production as `v20261228-3df3efcbd433` (staging eks-prod-gitops#37 with postdeploy 22/22; production #38 with live-smoke all ok).
 
 ## Item names (2026-12-28, `feat/item-names`, ADR 0011 amendment J4)
 - **Asked for:** `/items` should show the item's name, not its category.

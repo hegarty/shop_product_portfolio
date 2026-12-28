@@ -1,10 +1,12 @@
 {{define "title"}}{{.Page.Item.Title}} · Product Portfolio{{end}}
-{{define "content"}}{{with .Page}}{{$fin := .Finance}}{{with .Item}}
+{{define "content"}}{{with .Page}}{{$fin := .Finance}}{{$scope := .Scope}}{{with .Item}}
 <p><a href="/items">← Items</a></p>
 <h1 data-testid="item-name">{{.Title}}</h1>
 <p class="muted">{{.Name}} · item <code data-testid="item-key">{{.Key}}</code> · {{.Totals.Variants}} variant{{if ne .Totals.Variants 1}}s{{end}} across
   {{range $i, $p := .Products}}{{if $i}}, {{end}}<a href="/catalog/products/{{num $p.ID}}">{{$p.Title}}</a>{{end}}</p>
 
+{{with $scope}}<p class="muted" data-testid="stock-scope">On hand and available: {{if .Location}}Shopify location <strong>{{.Location}}</strong> only{{else}}all Shopify locations{{end}}.</p>
+{{if not .Found}}<p class="notice" data-testid="stock-location-missing">No Shopify location is named "{{.Location}}" (STOCK_LOCATION), so no stock is counted. Locations: {{join .Known ", "}}.</p>{{end}}{{end}}
 <dl class="grid" data-testid="item-summary">
   <dt>On hand</dt><dd data-testid="item-on-hand">{{if .Totals.OnHandReported}}<strong>{{.Totals.OnHand}}</strong>{{else}}<span class="muted">no data</span>{{end}}</dd>
   <dt>Available to sell</dt><dd data-testid="item-available">{{if .Totals.AvailableReported}}{{.Totals.Available}}{{else}}<span class="muted">no data</span>{{end}}</dd>
