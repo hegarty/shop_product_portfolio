@@ -122,6 +122,8 @@ func (s *Server) Routes() []Route {
 		{Method: "GET", Pattern: "/catalog", Perm: auth.CatalogRead, handle: s.catalogList},
 		{Method: "GET", Pattern: "/catalog/products/{id}", Perm: auth.CatalogRead, handle: s.productDetail},
 		{Method: "GET", Pattern: "/inventory-items/{id}", Perm: auth.CatalogRead, handle: s.itemDetail},
+		{Method: "GET", Pattern: "/items", Perm: auth.CatalogRead, handle: s.itemList},
+		{Method: "GET", Pattern: "/items/{key}", Perm: auth.CatalogRead, handle: s.itemPage},
 		{Method: "GET", Pattern: "/skus", Perm: auth.CatalogRead, handle: s.skuList},
 		{Method: "GET", Pattern: "/skus/new", Perm: auth.SKUReserve, handle: s.skuForm},
 		{Method: "POST", Pattern: "/skus/preview", Perm: auth.SKUReserve, handle: s.skuPreview},

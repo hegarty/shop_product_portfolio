@@ -14,11 +14,12 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction"
+	"github.com/hegarty/shop_product_portfolio/internal/family"
 	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
 )
 
-var pageNames = []string{"login", "error", "catalog", "product", "item", "skus", "sku_form", "sku", "suppliers", "supplier_form", "supplier", "documents", "document_form", "document"}
+var pageNames = []string{"login", "error", "catalog", "product", "item", "items", "items_detail", "skus", "sku_form", "sku", "suppliers", "supplier_form", "supplier", "documents", "document_form", "document"}
 
 func (s *Server) parse() error {
 	if s.Names == nil {
@@ -36,10 +37,18 @@ func (s *Server) parse() error {
 			}
 			return template.HTML(`<span class="who" title="` + template.HTMLEscapeString(id) + `">` + template.HTMLEscapeString(n) + `</span>`) //nolint:gosec // G203: both parts escaped
 		},
-		"num":       num,
-		"sameID":    extraction.SameIdentifier,
-		"when":      when,
-		"skuNS":     skuguide.Namespace,
+		"num":    num,
+		"sameID": extraction.SameIdentifier,
+		"when":   when,
+		"skuNS":  skuguide.Namespace,
+		"skuDoc": func() string { return skuguide.DocURL },
+		"itemOf": func(sku string) string {
+			if p, ok := family.Parse(sku); ok {
+				return p.Key
+			}
+			return ""
+		},
+		"itemName":  family.Name,
 		"join":      strings.Join,
 		"add":       func(a, b int) int { return a + b },
 		"metric":    metricLabel,

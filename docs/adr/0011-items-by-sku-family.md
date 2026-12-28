@@ -1,0 +1,108 @@
+# 0011: Items: variants grouped by SKU family, and where their sales will come from
+
+**Status:** Proposed 2026-12-28. Owner decisions recorded 2026-12-28.
+
+## Context
+The owner wants one page per item. An item is a product like foot pegs, sold in several
+fitments (Ultra Bee, Light Bee X, Talaria), colours (black, silver) and pack sizes. The
+page should show everything known about the item:
+- how many are in stock;
+- what each unit costs;
+- each variation and what it sells for;
+- how many have sold, over time and to date;
+- what the sales can be attributed to: search, organic, CPC or social.
+
+The service today has a page per Shopify product and a page per variant (inventory item).
+An item can span several Shopify products (pegs for different bikes are often separate
+products), so neither page is the item.
+
+There is no sales data anywhere in production. shop_ingestor owns orders
+(shop_docs `agent-topology.md`), but it is not deployed. Its `order_line_items` also store
+only title, quantity and price: no variant ID and no SKU, so a sale can't be tied to an
+item.
+
+## Owner decisions (2026-12-28)
+| # | Decision |
+|---|---|
+| J1 | An item is a **SKU family**, grouped across Shopify products. |
+| J2 | Sales come from **shop_ingestor, deployed and extended**. This service does not sync orders itself. |
+| J3 | Attribution credits the order's **last visit** before purchase. Orders with no recorded visit are "unknown", not "direct". |
+
+## Decision
+
+### Grouping (J1)
+`internal/family` reads a SKU as the guideline builds it:
+
+`[namespace-]category-models-item-attributes-[nPK]-[KIT]`
+
+- **The item key** is the namespace, the category and the item tokens. Examples: `PEG`,
+  `PEG-BKT`, `BRK-CAL-BKT`, `MXW-SHL`.
+- **Variations** are:
+  - the models (fitment);
+  - colour and material codes: BK, SV, BB, PK, CF, ICF, TI;
+  - revisions (`V<n>`), tooth counts (`<n>T`) and plain numbers (sizes);
+  - the pack quantity (`1PK` reads as a single unit, D3);
+  - `-KIT`.
+
+  Any other token names the item.
+- **Not grouped:** blank, protected (`sku-`, `DM-`), lower-case and legacy SKUs (whose first
+  segment is not a category). These are listed as such on `/items`, never guessed. They
+  keep their inventory item pages. Re-SKUing a legacy variant in Shopify brings it into
+  its item on the next sync.
+- **Changing the variation set regroups items**, so it needs an amendment here.
+- **Computed at read time, nothing stored.** The grouping follows Shopify's current SKUs,
+  so there is no migration and no write.
+
+### Pages (read-only)
+- `GET /items` lists items with variant and product counts and stock totals, then the
+  variants that can't be grouped.
+- `GET /items/{key}` shows:
+  - the Shopify products the item spans;
+  - on hand and available, summed across variants and locations. A level the last
+    successful sync did not confirm is counted as stale and shown, not summed. "No data"
+    is not zero;
+  - the price range;
+  - for `finance:read` only, stock value at cost: on hand × unit cost, using the ADR 0010
+    precedence, with uncosted and mixed-currency variants flagged;
+  - one row per variation: SKU, fitment, variation, product, price, stock and, for
+    finance, unit cost with its source badge and estimated gross profit;
+  - a Sales section stating that there is no sales source yet.
+- The inventory item and product pages link each variant to its item.
+- Both routes are GETs under `catalog:read`. `AllowedOperatorWrites` is unchanged.
+
+### Sales and attribution (J2, J3): to be built
+Hand-off to the Ingestion Agent (shop_ingestor):
+1. **Order lines** gain `variant_id`, `product_id`, `sku` (as sold), the line's discount
+   allocation and the refunded quantity.
+2. **Orders** gain the last visit from Shopify's `customerJourneySummary.lastVisit`:
+   - `source`, `sourceType`, `referrerUrl` and the UTM parameters;
+   - `marketingEvent.channel` and `marketingEvent.type`;
+   - a derived channel: `search`, `organic`, `cpc`, `social`, `email`, `direct`,
+     `referral` or `unknown`, with a versioned classification like the Collective one.
+3. **Deployment** (shop_docs SESSION.md known gaps):
+   - the Shopify secret, populated by the owner out of band;
+   - the `schema_migrations` collision with shop_analytics fixed;
+   - an ECR push role and CI release job;
+   - manifests in eks-prod-gitops;
+   - reconciliation run as a backfill before any webhook is registered.
+
+   History is limited to the last 60 days unless Shopify grants `read_all_orders`.
+   Journey data also needs Shopify's protected customer data access.
+4. **This service** then reads the ingestor's tables read-only. It adds units sold by
+   month, the total to date, net revenue, and a by-channel breakdown to the item page and
+   per variation. That needs its own amendment and a grant on the ingestor's tables.
+
+## Consequences
+- An item page exists today for every guideline-built SKU family. Coverage depends on how
+  many live SKUs follow the guideline. `/items` shows the count ("N of M active variants
+  are grouped").
+- Sales stay empty until steps 1–3 land. The page says so rather than showing zero.
+- Shopify's journey data is partial: no session cookie means no visit. "Unknown" will be
+  a real share of orders and is shown as such.
+
+## Verification
+Acceptance row J1:
+- `TestParse_GroupsByCategoryAndItemNotVariation`;
+- `TestItems_GroupVariantsBySKUFamilyAcrossProducts`.
+
+Both GET routes are in `TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables`.

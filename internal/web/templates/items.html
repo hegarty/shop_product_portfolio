@@ -1,0 +1,24 @@
+{{define "title"}}Items · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}
+<h1>Items</h1>
+<p class="muted">An item is everything sold as the same thing in different fitments, colours, materials, sizes or pack quantities, grouped by SKU family across Shopify products (category plus item segments of the <a href="{{skuDoc}}">SKU guideline</a>). {{.Grouped}} of {{.Total}} active variants are grouped.</p>
+<table data-testid="items">
+  <thead><tr><th>Item</th><th>Key</th><th>Variants</th><th>Products</th><th>On hand</th><th>Available</th></tr></thead>
+  <tbody>{{range .Items}}
+    <tr data-testid="item-row" data-key="{{.Key}}"><td><a href="/items/{{.Key}}">{{.Name}}</a></td><td><code>{{.Key}}</code></td>
+      <td>{{.Totals.Variants}}</td><td>{{.Totals.Products}}</td>
+      <td>{{if .Totals.OnHandReported}}{{.Totals.OnHand}}{{else}}<span class="muted">no data</span>{{end}}</td>
+      <td>{{if .Totals.AvailableReported}}{{.Totals.Available}}{{else}}<span class="muted">no data</span>{{end}}</td></tr>
+  {{else}}<tr><td colspan="6">No variant has a SKU built to the guideline yet.</td></tr>{{end}}</tbody>
+</table>
+
+<h2 id="not-grouped">Not grouped ({{len .Loose}})</h2>
+<p class="muted">Blank, protected (sku-, DM-) and legacy SKUs are not built to the guideline, so they can't be grouped. They keep their own inventory item pages.</p>
+<table data-testid="not-grouped" class="dense">
+  <thead><tr><th>SKU</th><th>Why</th><th>Product</th></tr></thead>
+  <tbody>{{range .Loose}}
+    <tr data-testid="loose-row"><td><a href="/inventory-items/{{num .InventoryItemID}}">{{if .SKU}}<code>{{.SKU}}</code>{{else}}(blank){{end}}</a></td><td>{{skuNS .SKU}}</td>
+      <td><a href="/catalog/products/{{num .ProductID}}">{{.ProductTitle}}</a> <span class="muted">{{.Title}}</span></td></tr>
+  {{end}}</tbody>
+</table>
+{{end}}{{end}}
