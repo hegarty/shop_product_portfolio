@@ -5,6 +5,13 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-27** (M3 built, merged and promoted to production: `v20261227-d0bb5f09da40`, schema version 5. Extraction runs on Claude Sonnet 5.6 through the management account; first production extraction succeeded after a trust-policy fix).
 
+## Invoice content form (2026-12-27, `feat/line-form`)
+- **Owner request:** remove the suggestion and match columns; ask for each line's missing values instead. A known SKU inherits its values, which can be overwritten. Keystroke search comes later.
+- **Owner decisions:** a SKU not in the catalog is saved and holds approval until a sync brings the item in; an overwritten value changes this invoice line only.
+- Each line is a card: "this line is" (stock item / excluded / charge, inputs swap with CSS `:has`), DevMoto SKU, units per purchase unit, and the line values (flagged "not printed", "from catalog" or ✎).
+- Changed values are stored as `extraction_edits` in the same transaction as the resolutions, so workflow 5 now also writes `extraction_edits` (surface test, ADR 0010 and brief updated). `LineChoice` gains `sku`; no migration.
+- **`make verify` (2026-12-27): PASS.** golangci-lint: 0 issues. New row I16; I12 updated.
+
 ## M3: invoice approval and costs (ADR 0010, accepted 2026-12-27)
 - **Owner decisions (2026-12-27):**
   - B1, B3, B4, B6, B9 and B12: the proposed defaults;

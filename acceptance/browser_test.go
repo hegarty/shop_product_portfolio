@@ -534,8 +534,8 @@ func TestBrowser_UploadAndReviewDocument(t *testing.T) {
 	}
 	u.reload()
 	cell := u.text(`[data-testid=line][data-line="2"] [data-field=color]`)
-	if !strings.Contains(cell, "Silver") || !strings.Contains(cell, "✎") {
-		t.Fatalf("corrected cell %q", cell)
+	if v := u.pg().MustElement(`[data-testid=line][data-line="2"] [data-testid=field-color]`).MustProperty("value").String(); v != "Silver" || !strings.Contains(cell, "✎") {
+		t.Fatalf("corrected colour %q (label %q)", v, cell)
 	}
 
 	fv := open(t, app, harness.FinanceViewer)
@@ -551,9 +551,9 @@ func TestBrowser_UploadAndReviewDocument(t *testing.T) {
 
 // TestBrowser_ResolveAndApproveInvoice (ADR 0010): a reviewer walks the
 // verification screens (document → supplier → invoice content → review),
-// resolving the supplier (new) and every line: exact SKUs are preselected,
-// a SKU-less pack line is matched by hand with its conversion, a sample is
-// excluded. The reviewer cannot approve; an approver does, and sees exact
+// resolving the supplier (new) and every line on the per-line form:
+// printed SKUs prefill, a SKU-less pack line gets its SKU and conversion
+// typed in, a sample is excluded. The reviewer cannot approve; an approver does, and sees exact
 // unit costs; the supplier page shows the relationships the invoice opened.
 func TestBrowser_ResolveAndApproveInvoice(t *testing.T) {
 	e := harness.New(t)
@@ -582,19 +582,37 @@ func TestBrowser_ResolveAndApproveInvoice(t *testing.T) {
 	line := func(i int, sel string) string {
 		return fmt.Sprintf(`[data-testid=line][data-line="%d"] [data-testid=%s]`, i, sel)
 	}
-	for _, i := range []int{0, 1} {
-		if !rv.has(line(i, "preselected")) {
-			t.Fatalf("line %d: exact SKU not preselected", i+1)
+	// No suggestion lists: each line asks for what is missing. Printed SKUs
+	// prefill the SKU input; the conversion is never defaulted.
+	if rv.has(`[data-testid=candidate]`) {
+		t.Fatal("suggestions are still listed")
+	}
+	for i, sku := range []string{"PEG-UB-BK", "BRK-UB-CAL-BKT-SV"} {
+		if v := rv.pg().MustElement(line(i, "sku")).MustProperty("value").String(); v != sku {
+			t.Fatalf("line %d: SKU prefilled %q, want %q", i+1, v, sku)
 		}
 		if v := rv.pg().MustElement(line(i, "conv")).MustProperty("value").String(); v != "" {
 			t.Fatalf("line %d: conversion defaulted to %q", i+1, v)
 		}
 		rv.fill(line(i, "conv"), "1")
 	}
-	rv.choose(line(2, "disposition"), "matched")
-	rv.fill(line(2, "item"), "DM-KEYCH-BK")
+	// The keychain line prints no SKU: the input is empty and flagged.
+	if v := rv.pg().MustElement(line(2, "sku")).MustProperty("value").String(); v != "" {
+		t.Fatalf("line 3: SKU prefilled %q", v)
+	}
+	if !rv.has(line(2, "missing")) {
+		t.Fatal("line 3: missing SKU not flagged")
+	}
+	rv.fill(line(2, "sku"), "DM-KEYCH-BK")
 	rv.fill(line(2, "conv"), "10")
-	rv.choose(line(3, "disposition"), "excluded")
+	// Excluding a line shows the reason and hides the SKU (no script).
+	if rv.pg().MustElement(line(3, "reason")).MustVisible() {
+		t.Fatal("line 4: reason shown for a stock line")
+	}
+	rv.check(line(3, "disposition-excluded"), true)
+	if !rv.pg().MustElement(line(3, "reason")).MustVisible() || rv.pg().MustElement(line(3, "sku")).MustVisible() {
+		t.Fatal("line 4: excluding did not swap the inputs")
+	}
 	rv.fill(line(3, "reason"), "sample, not stocked")
 	rv.clickNav(`[data-testid=lines-submit]`)
 

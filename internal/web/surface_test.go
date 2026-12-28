@@ -66,7 +66,7 @@ var workflowTables = map[string][]string{
 	// The worker (not a route) writes document_extractions on success.
 	"document-upload":     {"documents", "document_jobs", "audit_events"},
 	"document-review":     {"document_extractions", "extraction_edits", "audit_events"},
-	"document-resolution": {"document_resolutions", "audit_events"},
+	"document-resolution": {"document_resolutions", "extraction_edits", "audit_events"},
 	"invoice-approval": {"invoices", "invoice_lines", "cost_records", "suppliers", "supplier_aliases", "supplier_item_relationships",
 		"supplier_sku_mappings", "document_rejections", "audit_events"},
 	"cost-correction": {"cost_records", "supplier_sku_mappings", "supplier_item_relationships", "audit_events"},
@@ -239,8 +239,8 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 	})
 	check("document-resolution", func() {
 		r := admin.Post(t, "/documents/3/lines", url.Values{"extraction_id": {"3"},
-			"d0": {"matched"}, "item0": {"PEG-UB-BK"}, "conv0": {"1"}, "d1": {"matched"}, "item1": {"BRK-UB-CAL-BKT-SV"}, "conv1": {"1"},
-			"d2": {"matched"}, "item2": {"DM-KEYCH-BK"}, "conv2": {"10"}, "d3": {"excluded"}, "reason3": {"sample"}})
+			"d0": {"matched"}, "sku0": {"PEG-UB-BK"}, "conv0": {"1"}, "d1": {"matched"}, "sku1": {"BRK-UB-CAL-BKT-SV"}, "conv1": {"1"},
+			"d2": {"matched"}, "sku2": {"DM-KEYCH-BK"}, "conv2": {"10"}, "d3": {"excluded"}, "reason3": {"sample"}, "color3": {"Black"}, "shown_color3": {""}})
 		_ = r.Body.Close()
 	})
 	check("document-resolution", func() {

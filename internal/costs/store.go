@@ -210,8 +210,22 @@ type ResolveRequest struct {
 	Supplier     *SupplierChoice
 	Lines        map[int]LineChoice
 	Terms        *Terms
-	Actor        string
+	// Edits are values a reviewer entered for a line on the invoice content
+	// form (a value the draft lacks, or one they overwrote). They are stored
+	// as corrections (extraction_edits), in the same transaction.
+	Edits []LineEdit
+	Actor string
 }
+
+// LineEdit sets one field of the effective draft; nil means "not printed".
+type LineEdit struct {
+	Path  string
+	Value *string
+}
+
+// EditReason is the correction reason recorded for values entered on the
+// invoice content form.
+const EditReason = "entered on the invoice content form"
 
 // Resolve validates and appends resolutions. A line resolution identical
 // to the current one is not written again.
@@ -239,6 +253,42 @@ func (s *Store) Resolve(ctx context.Context, req ResolveRequest) error {
 	type row struct {
 		target string
 		value  any
+	}
+	type edit struct {
+		path     string
+		old, new *string
+	}
+	var edits []edit
+	for _, e := range req.Edits {
+		p, err := extraction.ParsePath(e.Path, r.Draft)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		if p.String() == "" || !strings.HasPrefix(p.String(), "lines[") {
+			return fmt.Errorf("%w: only line values are entered here", ErrInvalid)
+		}
+		if e.Value != nil {
+			v := strings.TrimSpace(*e.Value)
+			if len(v) > 2000 {
+				return fmt.Errorf("%w: value is longer than 2000 characters", ErrInvalid)
+			}
+			if v == "" {
+				e.Value = nil
+			} else {
+				e.Value = &v
+			}
+		}
+		var old *string
+		if o := r.Draft.Get(p); o != "" {
+			old = &o
+		}
+		if (old == nil && e.Value == nil) || (old != nil && e.Value != nil && *old == *e.Value) {
+			continue
+		}
+		if err := r.Draft.Set(p, e.Value); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		edits = append(edits, edit{p.String(), old, e.Value})
 	}
 	var rows []row
 	if c := req.Supplier; c != nil {
@@ -295,11 +345,18 @@ func (s *Store) Resolve(ctx context.Context, req ResolveRequest) error {
 			rows = append(rows, row{"terms", t})
 		}
 	}
-	if len(rows) == 0 {
+	if len(rows) == 0 && len(edits) == 0 {
 		return nil
 	}
 	now := s.Now().UTC()
-	var targets []string
+	var targets, corrected []string
+	for _, e := range edits {
+		if _, err := tx.Exec(ctx, `INSERT INTO extraction_edits (tenant_id, extraction_id, path, old_value, new_value, reason, edited_by, edited_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, s.Tenant, req.ExtractionID, e.path, e.old, e.new, EditReason, req.Actor, now); err != nil {
+			return err
+		}
+		corrected = append(corrected, e.path)
+	}
 	for _, x := range rows {
 		b, _ := json.Marshal(x.value)
 		if _, err := tx.Exec(ctx, `INSERT INTO document_resolutions (tenant_id, document_id, extraction_id, target, value, created_by, created_at)
@@ -309,7 +366,7 @@ func (s *Store) Resolve(ctx context.Context, req ResolveRequest) error {
 		targets = append(targets, x.target)
 	}
 	if err := audit(ctx, tx, s.Tenant, req.Actor, "document.resolve", "document", req.DocumentID, map[string]any{
-		"extraction_id": req.ExtractionID, "targets": targets}, now); err != nil {
+		"extraction_id": req.ExtractionID, "targets": targets, "corrected": corrected}, now); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -325,13 +382,21 @@ func normaliseLine(c LineChoice, i, n int, ix *matching.Index) (LineChoice, erro
 	c.Reason = strings.TrimSpace(c.Reason)
 	switch c.Disposition {
 	case Matched:
-		if _, ok := ix.Item(c.ItemID); !ok {
+		c.SKU = strings.TrimSpace(c.SKU)
+		switch _, ok := ix.Item(c.ItemID); {
+		case c.ItemID != "" && !ok:
 			return bad("choose an inventory item from the catalog")
+		case c.ItemID == "" && c.SKU == "":
+			return bad("enter the DevMoto SKU")
+		case len(c.SKU) > 100:
+			return bad("the SKU is longer than 100 characters")
 		}
-		if !c.Conversion().Valid() || c.Num > 10000 || c.Den > 10000 {
-			return bad("the conversion must be inventory units per purchase unit, e.g. 1, 2 or 1/2")
+		// The conversion may be left for later (approval blocks until it is
+		// entered), but a value given must be valid.
+		if (c.Num != 0 || c.Den != 0) && (!c.Conversion().Valid() || c.Num > 10000 || c.Den > 10000) {
+			return bad("units per purchase unit must be a whole number or a fraction, e.g. 1, 2 or 1/2")
 		}
-		return LineChoice{Disposition: Matched, ItemID: c.ItemID, Num: c.Num, Den: c.Den}, nil
+		return LineChoice{Disposition: Matched, ItemID: c.ItemID, SKU: c.SKU, Num: c.Num, Den: c.Den}, nil
 	case Excluded:
 		if c.Reason == "" || len(c.Reason) > 500 {
 			return bad("say why the line is excluded (at most 500 characters)")

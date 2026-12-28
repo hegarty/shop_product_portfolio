@@ -132,3 +132,97 @@ func TestSupplierForm_DefaultsToNewWhenNothingMatches(t *testing.T) {
 		t.Errorf("alias match: checked supplier mode = %v, want only \"existing\"", m)
 	}
 }
+
+// TestLineForm_EntersInheritsAndOverwritesValues: the invoice content form
+// lists no suggestions and asks for what each line lacks. A SKU the catalog
+// has fills the line's missing values from the item (shown, not stored); a
+// value the reviewer overwrites is stored as a correction to this line
+// only; a SKU the catalog does not have is saved and holds approval.
+func TestLineForm_EntersInheritsAndOverwritesValues(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartApp()
+	e.Extracted(extractiontest.ApprovableInvoice("LF-1"), "invoice")
+	rv := app.Login(t, harness.Reviewer)
+	save := func(v url.Values) string {
+		t.Helper()
+		v.Set("extraction_id", "1")
+		v.Set("step", "content")
+		v.Set("next", "content")
+		res := rv.Post(t, "/documents/1/lines", v)
+		_ = res.Body.Close()
+		loc, _ := url.QueryUnescape(res.Header.Get("Location"))
+		return loc
+	}
+	edits := func() []string {
+		t.Helper()
+		rows, err := e.Pool.Query(context.Background(), `SELECT path || '=' || COALESCE(new_value,'') || ' (' || reason || ')' FROM extraction_edits ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var s string
+			_ = rows.Scan(&s)
+			out = append(out, s)
+		}
+		return out
+	}
+	lineHTML := func(page string, i int) string {
+		start := strings.Index(page, `data-line="`+string(rune('0'+i))+`"`)
+		if start < 0 {
+			t.Fatalf("line %d not on the page", i+1)
+		}
+		end := strings.Index(page[start:], "</section>")
+		return page[start : start+end]
+	}
+	res := rv.Post(t, "/documents/1/supplier", url.Values{"extraction_id": {"1"}, "mode": {"new"}, "create_name": {"Example Alloy"}})
+	_ = res.Body.Close()
+
+	_, page := get(t, rv, "/documents/1/verify/content")
+	if strings.Contains(page, `data-testid="candidate"`) || strings.Contains(page, "in common with the catalog title") {
+		t.Fatal("the form still lists suggestions")
+	}
+	l3 := lineHTML(page, 3)
+	if !strings.Contains(l3, `data-field="color">Colour <span class="badge warn" data-testid="missing">not printed`) {
+		t.Fatalf("line 4: missing colour not flagged:\n%s", l3)
+	}
+
+	// Matching the sample line to the silver peg inherits its colour.
+	if loc := save(url.Values{"d3": {"matched"}, "sku3": {"PEG-UB-SV"}, "conv3": {"1"},
+		"description3": {"Sample swatch"}, "shown_description3": {"Sample swatch"}, "color3": {""}, "shown_color3": {""}}); !strings.Contains(loc, "asaved=") {
+		t.Fatalf("save: %s", loc)
+	}
+	_, page = get(t, rv, "/documents/1/verify/content")
+	l3 = lineHTML(page, 3)
+	if !strings.Contains(l3, `data-testid="inherited">from catalog</span>`) || !strings.Contains(l3, `name="color3" value="Silver"`) {
+		t.Fatalf("line 4: colour not inherited from the item:\n%s", l3)
+	}
+	if got := edits(); len(got) != 0 {
+		t.Fatalf("unchanged and inherited values were stored: %v", got)
+	}
+
+	// Overwriting the inherited colour corrects this line only; it now
+	// contradicts the item, which blocks.
+	save(url.Values{"d3": {"matched"}, "sku3": {"PEG-UB-SV"}, "conv3": {"1"}, "color3": {"Black"}, "shown_color3": {"Silver"}})
+	if got := edits(); len(got) != 1 || got[0] != "lines[3].color=Black (entered on the invoice content form)" {
+		t.Fatalf("overwrite stored as %v", got)
+	}
+	_, page = get(t, rv, "/documents/1/verify/content")
+	if l3 = lineHTML(page, 3); !strings.Contains(l3, `data-testid="conflict"`) || !strings.Contains(l3, `name="color3" value="Black"`) {
+		t.Fatalf("line 4: overwritten colour not shown, or no conflict:\n%s", l3)
+	}
+
+	// A SKU the catalog does not have is kept, flagged, and holds approval.
+	if loc := save(url.Values{"d2": {"matched"}, "sku2": {"DM-KEYCH-NEW"}, "conv2": {"10"}}); !strings.Contains(loc, "asaved=") {
+		t.Fatalf("unknown SKU refused: %s", loc)
+	}
+	_, page = get(t, rv, "/documents/1/verify/content")
+	if l2 := lineHTML(page, 2); !strings.Contains(l2, `data-testid="pending-sku"`) || !strings.Contains(l2, `value="DM-KEYCH-NEW"`) {
+		t.Fatalf("line 3: unknown SKU not kept and flagged:\n%s", l2)
+	}
+	if _, review := get(t, rv, "/documents/1/verify/review"); !strings.Contains(review, "SKU DM-KEYCH-NEW is not in the Shopify catalog yet") {
+		t.Error("review does not hold approval for the unknown SKU")
+	}
+}

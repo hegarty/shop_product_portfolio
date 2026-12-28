@@ -9,12 +9,14 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/harness"
 	"github.com/hegarty/shop_product_portfolio/internal/matching"
+	"github.com/hegarty/shop_product_portfolio/internal/shopify/shopifyfake"
 	"github.com/hegarty/shop_product_portfolio/internal/testenv"
 )
 
@@ -186,10 +188,19 @@ func TestApprove_BlocksUntilResolvedAndOnConflicts(t *testing.T) {
 	if _, _, err := approve(st, r, "b2"); !isBlocked(err) {
 		t.Fatalf("approve with conflict: %v", err)
 	}
-	// A conversion is never defaulted; invalid choices are refused at resolve.
+	// A conversion is never defaulted: a line saved without one blocks
+	// approval; an invalid one is refused at resolve.
 	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
-		Lines: map[int]costs.LineChoice{1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket}}}); !errors.Is(err, costs.ErrInvalid) {
-		t.Errorf("missing conversion accepted: %v", err)
+		Lines: map[int]costs.LineChoice{1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket}}}); err != nil {
+		t.Fatalf("save without conversion: %v", err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "line 2: enter the units per purchase unit") {
+		t.Errorf("missing conversion not blocking:\n%s", b)
+	}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket, Num: 0, Den: 2}}}); !errors.Is(err, costs.ErrInvalid) {
+		t.Errorf("invalid conversion accepted: %v", err)
 	}
 	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
 		Lines: map[int]costs.LineChoice{3: {Disposition: costs.Excluded}}}); !errors.Is(err, costs.ErrInvalid) {
@@ -563,5 +574,44 @@ func TestFinancialTables_AppendOnly(t *testing.T) {
 	var view int
 	if err := e.Pool.QueryRow(ctx, `SELECT count(*) FROM v_approved_unit_costs`).Scan(&view); err != nil || view != 3 {
 		t.Errorf("v_approved_unit_costs rows = %d (%v), want 3", view, err)
+	}
+}
+
+// TestResolve_UnknownSKUHoldsApprovalUntilTheSyncBringsItIn (owner
+// decision 2026-12-27): a line saved with a SKU the catalog does not have
+// is kept and blocks approval; once Shopify has the SKU and a sync runs,
+// the line links to that item and approval goes through.
+func TestResolve_UnknownSKUHoldsApprovalUntilTheSyncBringsItIn(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	doc := e.Extracted(extractiontest.ApprovableInvoice("PEND-1"), "invoice")
+	r := resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy"})
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{2: {Disposition: costs.Matched, SKU: "DM-KEYCH-NEW", Num: 10, Den: 1}}}); err != nil {
+		t.Fatalf("unknown SKU refused: %v", err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "line 3: SKU DM-KEYCH-NEW is not in the Shopify catalog yet") {
+		t.Fatalf("unknown SKU not blocking:\n%s", b)
+	}
+	if _, _, err := approve(st, r, "p1"); !isBlocked(err) {
+		t.Fatalf("approved with an unknown SKU: %v", err)
+	}
+
+	e.Shop.Update(func(s *catalog.Snapshot) {
+		sku := "DM-KEYCH-NEW"
+		shopifyfake.FindVariant(s, "DM-KEYCH-BK").SKU = &sku
+	})
+	e.Sync()
+	r, _ = st.Review(ctx, doc)
+	if c := r.Resolutions.Lines[2]; c.ItemID != fixtures.ItemKeychn {
+		t.Fatalf("line 3 did not link up after the sync: %+v", c)
+	}
+	if b := blocking(r.Checks); len(b) != 0 {
+		t.Fatalf("still blocking after the sync: %v", b)
+	}
+	if _, _, err := approve(st, r, "p2"); err != nil {
+		t.Fatalf("approve after the sync: %v", err)
 	}
 }

@@ -42,10 +42,14 @@ type SupplierChoice struct {
 type LineChoice struct {
 	Disposition string `json:"disposition"`
 	ItemID      string `json:"inventory_item_id,omitempty"`
-	Num         int    `json:"conv_numerator,omitempty"`
-	Den         int    `json:"conv_denominator,omitempty"`
-	Reason      string `json:"reason,omitempty"`
-	ChargeKind  string `json:"charge_kind,omitempty"`
+	// SKU is what the reviewer typed. A SKU not in the synced catalog is
+	// kept with no ItemID; the line links up once a sync brings the item in
+	// (owner decision 2026-12-27: save it, hold approval).
+	SKU        string `json:"sku,omitempty"`
+	Num        int    `json:"conv_numerator,omitempty"`
+	Den        int    `json:"conv_denominator,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	ChargeKind string `json:"charge_kind,omitempty"`
 }
 
 // Conversion of a matched line.
@@ -276,6 +280,16 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 	if r.index, err = s.index(ctx, q); err != nil {
 		return nil, err
 	}
+	// A line saved with a SKU the catalog did not have links up once a sync
+	// brings in exactly one active item with that SKU.
+	for i, c := range r.Resolutions.Lines {
+		if c.Disposition == Matched && c.ItemID == "" && c.SKU != "" {
+			if ids := r.index.ByCurrentSKU(c.SKU); len(ids) == 1 {
+				c.ItemID = ids[0]
+				r.Resolutions.Lines[i] = c
+			}
+		}
+	}
 	r.Suggestions = make([]matching.Suggestion, len(r.Draft.Lines))
 	for i, l := range r.Draft.Lines {
 		r.Suggestions[i] = r.index.Suggest(r.SupplierID, LineOf(l))
@@ -436,7 +450,11 @@ func Evaluate(r *Review) []extraction.Check {
 			add("line", at+".quantity", "line %d: a matched line needs a quantity above zero", i+1)
 		}
 		if !c.Conversion().Valid() {
-			add("conversion", at, "line %d: enter the conversion (inventory units per purchase unit)", i+1)
+			add("conversion", at, "line %d: enter the units per purchase unit (inventory units one invoice unit holds)", i+1)
+		}
+		if c.ItemID == "" {
+			add("sku", at, "line %d: SKU %s is not in the Shopify catalog yet: create it in Shopify; the line links up after the next sync", i+1, c.SKU)
+			continue
 		}
 		for _, msg := range r.index.Conflicts(c.ItemID, LineOf(l)) {
 			add("conflict", at, "line %d: %s", i+1, msg)

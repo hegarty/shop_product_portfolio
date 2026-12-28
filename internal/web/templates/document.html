@@ -81,35 +81,37 @@
 </dl>
 
 <h2>Lines ({{len $d.Lines}})</h2>
-{{if $open}}<datalist id="items">{{range $pg.ItemOptions}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</datalist>
+{{if $open}}<p class="muted">For each line, say what it is and fill in what the invoice does not print. A value you change applies to this invoice line only; the catalog stays as Shopify has it.</p>
 <form method="post" action="/documents/{{.Document.ID}}/lines" data-testid="lines-form">
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="extraction_id" value="{{.Extraction.ID}}">
   <input type="hidden" name="step" value="content">{{end}}
-  <table data-testid="lines" class="dense">
-    <thead><tr><th>#</th><th>As printed</th><th>Suggestion</th>{{if $open}}<th>Match</th>{{else}}<th>Resolution</th>{{end}}</tr></thead>
-    <tbody>{{range $pg.LineViews}}{{$v := .Values}}{{$k := .Index}}
-      <tr data-testid="line" data-line="{{$k}}" data-resolved="{{if .Resolved}}{{.Resolved.Disposition}}{{end}}">
-        <td>{{add $k 1}}</td>
-        <td>{{range $f := list "supplier_part_no" "devmoto_sku" "description" "color"}}<span data-field="{{$f}}">{{template "val" (dict "v" (index $v $f) "p" (printf "lines[%d].%s" $k $f) "c" $changed)}}</span> {{end}}
-          <br><span class="muted"><span data-field="quantity">{{template "val" (dict "v" $v.quantity "p" (printf "lines[%d].quantity" $k) "c" $changed)}}</span> <span data-field="unit_of_measure">{{$v.unit_of_measure.String}}</span> ×
-          <span data-field="unit_price">{{template "val" (dict "v" $v.unit_price "p" (printf "lines[%d].unit_price" $k) "c" $changed)}}</span> =
-          <span data-field="line_total">{{template "val" (dict "v" $v.line_total "p" (printf "lines[%d].line_total" $k) "c" $changed)}}</span></span>
-          <details><summary class="muted">all fields</summary><dl class="grid">{{range $pg.LineFields}}
-            <dt>{{.}}</dt><dd>{{template "val" (dict "v" (index $v .) "p" (printf "lines[%d].%s" $k .) "c" $changed)}}</dd>{{end}}</dl></details></td>
-        <td>{{with .Suggestion.Preselected}}<span class="badge" data-testid="preselected">{{.Method}}</span> {{.Reason}}{{end}}
-          {{range .Suggestion.Conflicts}}<div class="error" data-testid="conflict">{{.}}</div>{{end}}
-          {{if not .Suggestion.Preselected}}{{range .Candidates}}<div class="muted" data-testid="candidate"><code>{{.Ref}}</code> {{.Label}}</div>{{end}}{{end}}</td>
-        {{if $open}}<td>
-          {{$disp := .Disposition}}{{$ck := .ChargeKind}}<select name="d{{$k}}" data-testid="disposition"><option value="">— unresolved —</option>{{range $pg.Dispositions}}<option value="{{.}}" {{if eq . $disp}}selected{{end}}>{{.}}</option>{{end}}</select>
-          <input name="item{{$k}}" list="items" value="{{.ItemRef}}" placeholder="SKU" size="18" data-testid="item" title="{{.ItemLabel}}">
-          <input name="conv{{$k}}" value="{{.Conv}}" placeholder="units per purchase unit" size="6" data-testid="conv">
-          <input name="reason{{$k}}" value="{{with .Resolved}}{{.Reason}}{{end}}" placeholder="reason (excluded)" size="14" data-testid="reason">
-          <select name="charge{{$k}}" data-testid="charge-kind"><option value="">charge kind</option>{{range $pg.ChargeKinds}}<option {{if eq . $ck}}selected{{end}}>{{.}}</option>{{end}}</select>
-        </td>{{else}}<td>{{with .Resolved}}{{.Disposition}}{{end}} {{.ItemRef}}</td>{{end}}</tr>
-    {{end}}</tbody>
-  </table>
+<div data-testid="lines">{{range $pg.LineViews}}{{$v := .Values}}{{$k := .Index}}{{$lv := .}}
+  <section class="line card" data-testid="line" data-line="{{$k}}" data-resolved="{{if .Resolved}}{{.Resolved.Disposition}}{{end}}">
+    <h3>Line {{add $k 1}} <span class="muted" data-testid="line-summary">{{with .Summary}}{{.}}{{else}}(no description printed){{end}}</span>
+      {{if .Resolved}}<span class="badge" data-testid="line-saved">saved</span>{{end}}{{if .Pending}} <span class="badge warn" data-testid="pending-sku">SKU not in Shopify yet</span>{{end}}</h3>
+    {{range .Conflicts}}<p class="error" data-testid="conflict">{{.}}</p>{{end}}
+    <fieldset class="disposition"><legend>This line is</legend>{{$disp := .Disposition}}
+      {{range $o := list "matched" "excluded" "charge"}}<label><input type="radio" name="d{{$k}}" value="{{$o}}" {{if eq $o $disp}}checked{{end}} {{if not $open}}disabled{{end}} data-testid="disposition-{{$o}}">
+        {{if eq $o "matched"}}a stock item{{else if eq $o "excluded"}}not stock (exclude it){{else}}a charge (shipping, tooling, …){{end}}</label>{{end}}
+    </fieldset>
+    <div class="line-grid when-matched">
+      <label>DevMoto SKU{{if not .SKU}} <span class="badge warn" data-testid="missing">needed</span>{{end}} <input name="sku{{$k}}" value="{{.SKU}}" maxlength="100" {{if not $open}}disabled{{end}} data-testid="sku" autocomplete="off">
+        <small class="muted">{{if .SKUSource}}{{.SKUSource}}{{else if .ItemLabel}}{{.ItemLabel}}{{else if .Pending}}saved; links up once it is in Shopify{{else}}required{{end}}</small></label>
+      <label>Units per purchase unit <input name="conv{{$k}}" value="{{.Conv}}" size="6" {{if not $open}}disabled{{end}} data-testid="conv">
+        <small class="muted">{{with .ConvSource}}{{.}}{{else}}1 for one-to-one, 10 for a pack of 10, 1/2 for one of a pair{{end}}</small></label>
+    </div>
+    <div class="line-grid when-excluded"><label>Why it is excluded <input name="reason{{$k}}" value="{{with .Resolved}}{{.Reason}}{{end}}" maxlength="500" {{if not $open}}disabled{{end}} data-testid="reason"></label></div>
+    <div class="line-grid when-charge"><label>Kind of charge {{$ck := .ChargeKind}}<select name="charge{{$k}}" {{if not $open}}disabled{{end}} data-testid="charge-kind"><option value="">—</option>{{range $pg.ChargeKinds}}<option {{if eq . $ck}}selected{{end}}>{{.}}</option>{{end}}</select></label></div>
+    <div class="line-grid">{{range .Fields}}
+      <label data-field="{{.Name}}">{{.Label}}{{if eq .Source ""}} <span class="badge warn" data-testid="missing">not printed</span>{{else if eq .Source "catalog"}} <span class="badge" data-testid="inherited">from catalog</span>{{else if eq .Source "corrected"}} <span title="corrected" data-testid="corrected">✎</span>{{end}}
+        <input name="{{.Name}}{{$k}}" value="{{.Shown}}" maxlength="2000" {{if not $open}}disabled{{end}} data-testid="field-{{.Name}}">
+        {{if $open}}<input type="hidden" name="shown_{{.Name}}{{$k}}" value="{{.Shown}}">{{end}}</label>{{end}}
+    </div>
+    <details><summary class="muted">all fields as printed</summary><dl class="grid">{{range $pg.LineFields}}
+      <dt>{{.}}</dt><dd>{{template "val" (dict "v" (index $v .) "p" (printf "lines[%d].%s" $k .) "c" $changed)}}</dd>{{end}}</dl></details>
+  </section>
+{{end}}</div>
 {{if $open}}
-  <p class="muted">Conversion is inventory units per purchase unit: 1 for one-to-one, 10 for a pack of 10 sold singly, 1/2 for one side of a pair. It is never assumed.</p>
   <p class="actions"><a class="button" href="/documents/{{.Document.ID}}/verify/supplier" data-testid="back">← Back</a>
     <button type="submit" name="next" value="content" data-testid="lines-save">Save</button>
     <button type="submit" class="primary" name="next" value="review" data-testid="lines-submit">Save and continue →</button></p>
@@ -182,7 +184,7 @@
   <tbody>{{range $pg.LineViews}}{{$v := .Values}}
     <tr data-testid="review-line" data-line="{{.Index}}"><td>{{add .Index 1}}</td><td>{{$v.devmoto_sku.String}} {{$v.description.String}}{{with $v.color.String}} · {{.}}{{end}}</td>
       <td>{{with .Resolved}}{{.Disposition}}{{with .Reason}} — {{.}}{{end}}{{with .ChargeKind}} ({{.}}){{end}}{{else}}<span class="badge warn">unresolved</span>{{end}}</td>
-      <td>{{if and .Resolved (eq .Resolved.Disposition "matched")}}<code>{{.ItemRef}}</code> <span class="muted">{{.ItemLabel}}</span>{{end}}</td>
+      <td>{{if and .Resolved (eq .Resolved.Disposition "matched")}}<code>{{.ItemRef}}</code> {{if .Pending}}<span class="badge warn" data-testid="pending-sku">not in Shopify yet</span>{{else}}<span class="muted">{{.ItemLabel}}</span>{{end}}{{end}}</td>
       <td>{{if and .Resolved (eq .Resolved.Disposition "matched")}}{{$v.quantity.String}} × {{.Conv}}{{end}}</td>
       <td>{{$v.line_total.String}}</td><td data-testid="preview-unit-cost">{{with .Preview}}{{.}}{{else}}—{{end}}</td></tr>
   {{end}}</tbody>
