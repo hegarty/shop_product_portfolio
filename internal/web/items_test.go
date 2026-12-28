@@ -34,7 +34,9 @@ func TestItems_GroupVariantsBySKUFamilyAcrossProducts(t *testing.T) {
 	viewer := app.Login(t, harness.Viewer)
 
 	_, page := get(t, viewer, "/items")
-	for _, want := range []string{`data-key="PEG"`, `data-key="BRK-CAL-BKT"`, `data-key="MXW-SHL"`, "UB-TI-BB-KIT", "DM-KEYCH-BK", "sku-7f3a9c", "(blank)"} {
+	// Items are named by the words their product titles share, fitment
+	// names left out; one product keeps its title.
+	for _, want := range []string{`data-testid="item-title">Foot Pegs<`, `data-testid="item-title">Ultra Bee Caliper Bracket<`, `data-key="PEG"`, `data-key="BRK-CAL-BKT"`, `data-key="MXW-SHL"`, "UB-TI-BB-KIT", "DM-KEYCH-BK", "sku-7f3a9c", "(blank)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("items list missing %q", want)
 		}
@@ -45,7 +47,7 @@ func TestItems_GroupVariantsBySKUFamilyAcrossProducts(t *testing.T) {
 
 	_, page = get(t, fin, "/items/PEG")
 	for _, want := range []string{
-		`data-testid="item-name">Foot pegs<`,
+		`data-testid="item-name">Foot Pegs<`, "Foot pegs · item",
 		"Ultra Bee Foot Pegs", "Light Bee X Foot Pegs",
 		`data-sku="PEG-UB-BK"`, `data-sku="PEG-UB-SV"`, `data-sku="PEG-LBX-SV-2PK"`,
 		`data-testid="fitment">Surron Light Bee X<`, `data-testid="variation">Silver · 2-pack<`,

@@ -92,6 +92,19 @@ Hand-off to the Ingestion Agent (shop_ingestor):
    month, the total to date, net revenue, and a by-channel breakdown to the item page and
    per variation. That needs its own amendment and a grant on the ingestor's tables.
 
+### Amendment 2026-12-28: item names (owner decision J4)
+Lists and headings use the item's name rather than its category. The name comes from the
+item's Shopify product titles:
+- **One product:** its title.
+- **Several products:** the words every title shares, in order (case-insensitive longest
+  common subsequence). Before comparing, the words of the item's own fitment names are
+  dropped (for `UB` that is "UB", "Surron", "Ultra", "Bee"). So "Ultra Bee Foot Pegs" and
+  "Light Bee X Foot Pegs" give "Foot Pegs".
+- **Nothing shared:** the first title alphabetically, plus "+N more".
+
+The spelled-out category and item segments ("Foot pegs · Bracket") remain as a secondary
+label. Names are computed at read time, so renaming a product in Shopify renames the item.
+
 ## Consequences
 - An item page exists today for every guideline-built SKU family. Coverage depends on how
   many live SKUs follow the guideline. `/items` shows the count ("N of M active variants
@@ -103,6 +116,7 @@ Hand-off to the Ingestion Agent (shop_ingestor):
 ## Verification
 Acceptance row J1:
 - `TestParse_GroupsByCategoryAndItemNotVariation`;
-- `TestItems_GroupVariantsBySKUFamilyAcrossProducts`.
+- `TestItems_GroupVariantsBySKUFamilyAcrossProducts`;
+- `TestItemTitle_SharedWordsWithoutFitment`.
 
 Both GET routes are in `TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables`.
