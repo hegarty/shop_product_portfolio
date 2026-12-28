@@ -2,6 +2,7 @@
 {{define "content"}}{{with .Page}}
 <p>{{if .Item.ProductID}}<a href="/catalog/products/{{num .Item.ProductID}}">← {{.Item.ProductTitle}}</a>{{else}}<a href="/catalog">← Catalog</a>{{end}}</p>
 <h1>{{if .Item.SKU}}<code data-testid="item-sku">{{.Item.SKU}}</code>{{else}}Blank SKU{{end}} <span class="muted">{{.Item.VariantTitle}}</span></h1>
+{{with itemOf .Item.SKU}}<p data-testid="item-family">Item: <a href="/items/{{.}}">{{itemName .}}</a></p>{{end}}
 <p class="muted">Inventory item <code>{{.Item.InventoryItemID}}</code>{{if .Item.Removed}} · <span class="badge warn">no longer in Shopify</span>{{end}}</p>
 <p>Suppliers: {{range .Suppliers}}<a href="/suppliers/{{.ID}}">{{.Name}}</a>; {{else}}none linked{{end}}</p>
 

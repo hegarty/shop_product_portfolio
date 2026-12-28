@@ -3,7 +3,19 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-28** (staging and production both run `v20261227-38a2003436bf`, the per-line invoice content form; schema version 5. Pinned images are now protected from ECR expiry and checked on every gitops PR).
+**Last updated: 2026-12-28** (staging and production run `v20261228-3ee0274fd72d`, names and revision fix; schema version 6. Item pages, ADR 0011, are on `feat/items`.)
+
+## Items by SKU family (2026-12-28, `feat/items`, ADR 0011)
+- **Asked for:** one page per item (e.g. pegs) with stock, unit costs, variations (fitment, colour), prices, sales over time and to date, and attribution (search, organic, CPC, social).
+- **Owner decisions:** J1 item = SKU family across Shopify products; J2 sales from shop_ingestor, deployed and extended (no order sync here); J3 attribution credits the last visit.
+- **Built (read-only, nothing stored):**
+  - `internal/family` reads guideline SKUs. The item key is namespace + category + item tokens; models, colour/material, revision, size, pack and kit are variations. Blank, protected and legacy SKUs are not grouped.
+  - `GET /items` and `GET /items/{key}` show stock totals (stale levels flagged, not summed), price range, per-variation rows and, for finance, unit cost, margin and stock value at cost.
+  - The inventory item and product pages link to their item.
+- **Not built:** sales and attribution. The page says there is no source. ADR 0011 lists the ingestor hand-off: variant/SKU/discount/refunds on order lines, last-visit journey and channel on orders, and the deployment gaps from shop_docs SESSION.md.
+- **Unknown until deployed:** how many live SKUs follow the guideline. `/items` shows "N of M active variants are grouped".
+- **Tests:** row J1. **`make verify` (2026-12-28): PASS**; golangci-lint: 0 issues.
+- **#49 rollout (2026-12-28):** staging eks-prod-gitops#31 (schema 6, healthz 200, Keycloak postdeploy 22/22), production #32 (live-smoke all ok, no error logs). The images workflow tagged `promoted-v20261228-3ee0274fd72d`.
 
 ## Names and revision (2026-12-28, `feat/names-and-revision`)
 - **From the first real approval** (invoice #1, a proforma): the page said "rev <invoice number>" and "by <Keycloak UUID>".

@@ -1,0 +1,37 @@
+{{define "title"}}{{.Page.Item.Name}} · Product Portfolio{{end}}
+{{define "content"}}{{with .Page}}{{$fin := .Finance}}{{with .Item}}
+<p><a href="/items">← Items</a></p>
+<h1 data-testid="item-name">{{.Name}}</h1>
+<p class="muted">Item <code data-testid="item-key">{{.Key}}</code> · {{.Totals.Variants}} variant{{if ne .Totals.Variants 1}}s{{end}} across
+  {{range $i, $p := .Products}}{{if $i}}, {{end}}<a href="/catalog/products/{{num $p.ID}}">{{$p.Title}}</a>{{end}}</p>
+
+<dl class="grid" data-testid="item-summary">
+  <dt>On hand</dt><dd data-testid="item-on-hand">{{if .Totals.OnHandReported}}<strong>{{.Totals.OnHand}}</strong>{{else}}<span class="muted">no data</span>{{end}}</dd>
+  <dt>Available to sell</dt><dd data-testid="item-available">{{if .Totals.AvailableReported}}{{.Totals.Available}}{{else}}<span class="muted">no data</span>{{end}}</dd>
+  {{if .Totals.Stale}}<dt>Not re-confirmed</dt><dd><span class="badge warn">{{.Totals.Stale}} location level{{if ne .Totals.Stale 1}}s{{end}} missing from the last sync — not counted</span></dd>{{end}}
+  <dt>Price</dt><dd data-testid="item-price">{{if .Totals.MinPrice}}{{.Totals.MinPrice}}{{if ne .Totals.MinPrice .Totals.MaxPrice}}–{{.Totals.MaxPrice}}{{end}} {{.Totals.PriceCur}}{{else}}—{{end}}</dd>
+  {{if $fin}}<dt>Stock value at cost</dt><dd data-testid="item-value">{{if .Totals.Value}}{{.Totals.Value}} {{.Totals.ValueCur}}{{else}}—{{end}}
+    {{if .Totals.Uncosted}}<span class="badge warn">excludes {{.Totals.Uncosted}} variant{{if ne .Totals.Uncosted 1}}s{{end}} with stock and no cost</span>{{end}}
+    {{if .Totals.MixedCurrency}}<span class="badge warn">costs in more than one currency — only {{.Totals.ValueCur}} summed</span>{{end}}
+    <span class="muted">on hand × unit cost; purchase costs exclude freight and duty</span></dd>{{end}}
+</dl>
+
+<h2>Variations</h2>
+<table data-testid="item-variants">
+  <thead><tr><th>SKU</th><th>Fitment</th><th>Variation</th><th>Product</th><th>Price</th>{{if $fin}}<th>Unit cost</th><th>Est. unit gross profit</th>{{end}}<th>On hand</th><th>Available</th></tr></thead>
+  <tbody>{{range .Variants}}
+    <tr data-testid="item-variant" data-sku="{{.SKU}}">
+      <td><a href="/inventory-items/{{num .InventoryItemID}}"><code>{{.SKU}}</code></a>{{if not .Tracked}} <span class="badge">untracked</span>{{end}}</td>
+      <td data-testid="fitment">{{.Parts.Fitment}}</td><td data-testid="variation">{{.Parts.Variation}}</td>
+      <td><a href="/catalog/products/{{num .ProductID}}">{{.ProductTitle}}</a></td>
+      <td>{{if .Price}}{{.Price}} {{.PriceCur}}{{else}}—{{end}}</td>
+      {{if $fin}}<td data-testid="variant-cost" data-source="{{.CostStatus}}">{{if .Cost}}{{.Cost}} {{.CostCur}} <span class="badge {{if eq .CostStatus "shopify_unverified"}}warn{{end}}" title="{{.CostLabel}}">{{if eq .CostStatus "approved"}}approved{{else}}Shopify, unverified{{end}}</span>{{else}}<span class="badge warn">missing</span>{{end}}</td>
+      <td>{{.MarginLabel}}</td>{{end}}
+      <td>{{if .Stock.OnHandReported}}{{.Stock.OnHand}}{{else}}<span class="muted">no data</span>{{end}}</td>
+      <td>{{if .Stock.AvailableReported}}{{.Stock.Available}}{{else}}<span class="muted">no data</span>{{end}}</td></tr>
+  {{end}}</tbody>
+</table>
+
+<h2 id="sales">Sales</h2>
+<p class="notice" data-testid="sales-unavailable">No sales source yet. Units sold over time, the total to date and attribution (search, organic, CPC, social) need order lines that carry the variant and SKU, and each order's last visit. Those come from shop_ingestor once it stores them and is deployed (ADR 0011).</p>
+{{end}}{{end}}{{end}}

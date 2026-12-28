@@ -7,7 +7,7 @@ and the owner performs production actions.
 
 ## 1. Start here (in order)
 1. [`SESSION.md`](../SESSION.md) — current state, last verification result, open work.
-2. [`docs/adr/`](adr/README.md) — this service's decisions (0001–0009).
+2. [`docs/adr/`](adr/README.md) — this service's decisions (0001–0011).
 3. shop_docs: [`docs/agent-topology.md`](https://github.com/hegarty/shop_docs/blob/main/docs/agent-topology.md)
    (who owns what across the platform), ADR-0017 (this service), ADR-0018 (SKU guideline),
    and its `SESSION.md`.
@@ -23,6 +23,7 @@ and the owner performs production actions.
 | Authoritative (interim) | Inventory observations (until shop_ingestor ADR-0016 lands) | `inventory_observations` |
 | Projection of Shopify | products, variants, inventory items, locations, prices, unit costs, SKU history | `catalog_*` |
 | Projection of a BOM feed | kit components (none in production yet) | `kit_components` |
+| Derived, not stored (ADR 0011) | Items: variants grouped by SKU family across products (`/items`) | `internal/family` |
 
 Shopify is the system of record for products, variants, SKUs, prices and costs. Operators
 create products in Shopify. **This service never writes to Shopify.**

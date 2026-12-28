@@ -13,6 +13,7 @@
   {{if .Session}}
   <nav>
     <a href="/catalog">Catalog</a>
+    <a href="/items" data-testid="nav-items">Items</a>
     <a href="/skus">SKU reservations</a>
     <a href="/suppliers">Suppliers</a>
     {{if and .Finance (.Session.Operator.Can "finance:read")}}<a href="/documents" data-testid="nav-documents">Documents</a>{{end}}

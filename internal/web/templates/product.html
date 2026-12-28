@@ -12,6 +12,7 @@
     <span class="muted">{{.Title}}</span>{{if .Removed}} <span class="badge warn">removed</span>{{end}}</h2>
   <dl class="grid">
     <dt>SKU namespace</dt><dd>{{skuNS .SKU}}</dd>
+    {{with itemOf .SKU}}<dt>Item</dt><dd data-testid="variant-item"><a href="/items/{{.}}">{{itemName .}}</a></dd>{{end}}
     <dt>Options</dt><dd>{{range .Options}}{{.Name}}: {{.Value}}; {{end}}</dd>
     <dt>Variant ID</dt><dd><code>{{.VariantID}}</code></dd>
     <dt>Inventory item</dt><dd><a href="/inventory-items/{{num .InventoryItemID}}" data-testid="item-link"><code>{{.InventoryItemID}}</code></a> {{if not .Tracked}}<span class="badge">untracked</span>{{end}}</dd>
