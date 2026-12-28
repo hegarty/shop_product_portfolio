@@ -101,6 +101,8 @@ func run() error {
 		AllowedHosts: cfg.AllowedHosts,
 		OIDC:         oidcClient,
 	}
+	srv.StockLocation = cfg.StockLocation
+	log.Info("item stock location", "location", cfg.StockLocation)
 	if cfg.FinanceEnabled {
 		if srv.Documents, err = cfg.DocumentStore(ctx, pool); err != nil {
 			return err

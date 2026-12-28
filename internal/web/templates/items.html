@@ -2,6 +2,8 @@
 {{define "content"}}{{with .Page}}
 <h1>Items</h1>
 <p class="muted">An item is everything sold as the same thing in different fitments, colours, materials, sizes or pack quantities, grouped by SKU family across Shopify products (category plus item segments of the <a href="{{skuDoc}}">SKU guideline</a>). {{.Grouped}} of {{.Total}} active variants are grouped.</p>
+{{with .Scope}}<p class="muted" data-testid="stock-scope">On hand and available: {{if .Location}}Shopify location <strong>{{.Location}}</strong> only{{else}}all Shopify locations{{end}}.</p>
+{{if not .Found}}<p class="notice" data-testid="stock-location-missing">No Shopify location is named "{{.Location}}" (STOCK_LOCATION), so no stock is counted. Locations: {{join .Known ", "}}.</p>{{end}}{{end}}
 <table data-testid="items">
   <thead><tr><th>Item</th><th>Category</th><th>Key</th><th>Variants</th><th>Products</th><th>On hand</th><th>Available</th></tr></thead>
   <tbody>{{range .Items}}

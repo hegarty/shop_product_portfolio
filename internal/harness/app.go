@@ -95,6 +95,7 @@ func (e *Env) start(a *auth.Authenticator) *App {
 		Suppliers:      &suppliers.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
 		Log:            slog.New(slog.NewJSONHandler(io.Discard, nil)),
 		FinanceEnabled: true, Documents: e.Docs(), Costs: e.Costs(),
+		StockLocation: e.StockLocation,
 	}
 	h, err := srv.Handler()
 	if err != nil {

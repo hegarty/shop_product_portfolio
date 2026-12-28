@@ -54,7 +54,10 @@ type Config struct {
 	SyncIntervalMinutes int
 	// Financial documents (docs/adr/0009). FinanceEnabled serves the
 	// document routes; DocumentsBucket is the S3 bucket (ADR-0020).
-	FinanceEnabled  bool
+	FinanceEnabled bool
+	// StockLocation is the Shopify location the item pages total stock
+	// for (ADR 0011 J5); "" means all locations.
+	StockLocation   string
 	DocumentsBucket string
 	AWSRegion       string
 	// ExtractionModel is a Bedrock model or inference profile ID, called
@@ -88,6 +91,7 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		OTelEndpoint:        l.StringDefault("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 		SyncIntervalMinutes: l.IntDefault("SYNC_INTERVAL_MINUTES", 15),
 		FinanceEnabled:      os.Getenv("FINANCE_ENABLED") == "true",
+		StockLocation:       strings.TrimSpace(os.Getenv("STOCK_LOCATION")),
 		DocumentsBucket:     l.StringDefault("DOCUMENTS_BUCKET", ""),
 		AWSRegion:           l.StringDefault("AWS_REGION", ""),
 		ExtractionModel:     l.StringDefault("EXTRACTION_MODEL", "us.amazon.nova-2-lite-v1:0"),

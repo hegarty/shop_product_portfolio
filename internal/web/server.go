@@ -62,7 +62,10 @@ type Server struct {
 	// FinanceEnabled serves the financial-document routes (FINANCE_ENABLED,
 	// docs/adr/0009); Documents must then be set.
 	FinanceEnabled bool
-	Documents      *documents.Store
+	// StockLocation (STOCK_LOCATION) is the Shopify location whose on hand
+	// and available the item pages total; "" totals all locations.
+	StockLocation string
+	Documents     *documents.Store
 	// Costs resolves, approves and reads costs (ADR 0010); set with
 	// FinanceEnabled.
 	Costs *costs.Store

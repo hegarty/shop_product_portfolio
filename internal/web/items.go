@@ -256,7 +256,7 @@ func (s *Server) costItems(r *http.Request, g *itemGroup) error {
 }
 
 func (s *Server) itemList(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	vs, err := s.Catalog.ActiveVariants(r.Context())
+	vs, scope, err := s.Catalog.ActiveVariants(r.Context(), s.StockLocation)
 	if err != nil {
 		s.internal(w, r, sess, err)
 		return
@@ -272,7 +272,7 @@ func (s *Server) itemList(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		}
 		return list[i].Key < list[j].Key
 	})
-	s.render(w, r, sess, http.StatusOK, "items", map[string]any{"Items": list, "Loose": loose, "Grouped": len(vs) - len(loose), "Total": len(vs)})
+	s.render(w, r, sess, http.StatusOK, "items", map[string]any{"Items": list, "Loose": loose, "Grouped": len(vs) - len(loose), "Total": len(vs), "Scope": scope})
 }
 
 func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -281,7 +281,7 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		s.fail(w, r, sess, http.StatusNotFound, "No such item.")
 		return
 	}
-	vs, err := s.Catalog.ActiveVariants(r.Context())
+	vs, scope, err := s.Catalog.ActiveVariants(r.Context(), s.StockLocation)
 	if err != nil {
 		s.internal(w, r, sess, err)
 		return
@@ -299,5 +299,5 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 			return
 		}
 	}
-	s.render(w, r, sess, http.StatusOK, "items_detail", map[string]any{"Item": g, "Finance": fin})
+	s.render(w, r, sess, http.StatusOK, "items_detail", map[string]any{"Item": g, "Finance": fin, "Scope": scope})
 }
