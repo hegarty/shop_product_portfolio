@@ -1,8 +1,8 @@
-{{define "title"}}{{.Page.Item.Name}} · Product Portfolio{{end}}
+{{define "title"}}{{.Page.Item.Title}} · Product Portfolio{{end}}
 {{define "content"}}{{with .Page}}{{$fin := .Finance}}{{with .Item}}
 <p><a href="/items">← Items</a></p>
-<h1 data-testid="item-name">{{.Name}}</h1>
-<p class="muted">Item <code data-testid="item-key">{{.Key}}</code> · {{.Totals.Variants}} variant{{if ne .Totals.Variants 1}}s{{end}} across
+<h1 data-testid="item-name">{{.Title}}</h1>
+<p class="muted">{{.Name}} · item <code data-testid="item-key">{{.Key}}</code> · {{.Totals.Variants}} variant{{if ne .Totals.Variants 1}}s{{end}} across
   {{range $i, $p := .Products}}{{if $i}}, {{end}}<a href="/catalog/products/{{num $p.ID}}">{{$p.Title}}</a>{{end}}</p>
 
 <dl class="grid" data-testid="item-summary">

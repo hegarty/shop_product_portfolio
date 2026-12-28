@@ -3,13 +3,13 @@
 <h1>Items</h1>
 <p class="muted">An item is everything sold as the same thing in different fitments, colours, materials, sizes or pack quantities, grouped by SKU family across Shopify products (category plus item segments of the <a href="{{skuDoc}}">SKU guideline</a>). {{.Grouped}} of {{.Total}} active variants are grouped.</p>
 <table data-testid="items">
-  <thead><tr><th>Item</th><th>Key</th><th>Variants</th><th>Products</th><th>On hand</th><th>Available</th></tr></thead>
+  <thead><tr><th>Item</th><th>Category</th><th>Key</th><th>Variants</th><th>Products</th><th>On hand</th><th>Available</th></tr></thead>
   <tbody>{{range .Items}}
-    <tr data-testid="item-row" data-key="{{.Key}}"><td><a href="/items/{{.Key}}">{{.Name}}</a></td><td><code>{{.Key}}</code></td>
+    <tr data-testid="item-row" data-key="{{.Key}}"><td><a href="/items/{{.Key}}" data-testid="item-title">{{.Title}}</a></td><td class="muted">{{.Name}}</td><td><code>{{.Key}}</code></td>
       <td>{{.Totals.Variants}}</td><td>{{.Totals.Products}}</td>
       <td>{{if .Totals.OnHandReported}}{{.Totals.OnHand}}{{else}}<span class="muted">no data</span>{{end}}</td>
       <td>{{if .Totals.AvailableReported}}{{.Totals.Available}}{{else}}<span class="muted">no data</span>{{end}}</td></tr>
-  {{else}}<tr><td colspan="6">No variant has a SKU built to the guideline yet.</td></tr>{{end}}</tbody>
+  {{else}}<tr><td colspan="7">No variant has a SKU built to the guideline yet.</td></tr>{{end}}</tbody>
 </table>
 
 <h2 id="not-grouped">Not grouped ({{len .Loose}})</h2>

@@ -4,12 +4,97 @@ import (
 	"math/big"
 	"net/http"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/economics"
 	"github.com/hegarty/shop_product_portfolio/internal/family"
+	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
 )
+
+// itemTitle names an item from its Shopify product titles: one product's
+// title as is; for several, the words every title shares, in order,
+// after dropping the words of the item's own fitment names ("Ultra Bee
+// Foot Pegs" and "Light Bee X Foot Pegs" give "Foot Pegs"). When they
+// share nothing, the first title and "+N more".
+func itemTitle(g *itemGroup) string {
+	titles := make([]string, 0, len(g.Products))
+	for _, p := range g.Products {
+		titles = append(titles, p.Title)
+	}
+	sort.Strings(titles)
+	if len(titles) == 0 {
+		return g.Name
+	}
+	if len(titles) == 1 {
+		return titles[0]
+	}
+	fit := map[string]bool{}
+	for _, v := range g.Variants {
+		for _, m := range v.Parts.Models {
+			fit[strings.ToLower(m)] = true
+			for _, c := range skuguide.Models {
+				if c.Code == m {
+					for _, w := range strings.Fields(c.Meaning) {
+						fit[strings.ToLower(w)] = true
+					}
+				}
+			}
+		}
+	}
+	words := func(t string) []string {
+		var out []string
+		for _, w := range strings.Fields(t) {
+			if !fit[strings.ToLower(w)] {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	common := words(titles[0])
+	for _, t := range titles[1:] {
+		common = commonWords(common, words(t))
+	}
+	if len(common) == 0 {
+		return titles[0] + " +" + strconv.Itoa(len(titles)-1) + " more"
+	}
+	return strings.Join(common, " ")
+}
+
+// commonWords is the longest common subsequence of two word lists
+// (case-insensitive), keeping a's spelling.
+func commonWords(a, b []string) []string {
+	n, m := len(a), len(b)
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if strings.EqualFold(a[i], b[j]) {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else {
+				dp[i][j] = max(dp[i+1][j], dp[i][j+1])
+			}
+		}
+	}
+	var out []string
+	for i, j := 0, 0; i < n && j < m; {
+		switch {
+		case strings.EqualFold(a[i], b[j]):
+			out = append(out, a[i])
+			i++
+			j++
+		case dp[i+1][j] >= dp[i][j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return out
+}
 
 // Items (ADR 0011): variants grouped by SKU family, across Shopify
 // products. Read-only.
@@ -43,7 +128,8 @@ type itemTotals struct {
 }
 
 type itemGroup struct {
-	Key, Name string
+	Key, Name string // Name: the category and item segments spelled out
+	Title     string // what the item is called: see itemTitle
 	Variants  []itemVariant
 	Products  []productRef
 	Totals    itemTotals
@@ -104,6 +190,7 @@ func groupItems(vs []catalog.VariantRow) (map[string]*itemGroup, []catalog.Varia
 			}
 		}
 		t.Products = len(g.Products)
+		g.Title = itemTitle(g)
 		if lo != nil {
 			t.MinPrice, t.MaxPrice = economics.Format(lo, 2), economics.Format(hi, 2)
 		}
@@ -179,7 +266,12 @@ func (s *Server) itemList(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 	for _, g := range groups {
 		list = append(list, g)
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
+	sort.Slice(list, func(i, j int) bool {
+		if a, b := strings.ToLower(list[i].Title), strings.ToLower(list[j].Title); a != b {
+			return a < b
+		}
+		return list[i].Key < list[j].Key
+	})
 	s.render(w, r, sess, http.StatusOK, "items", map[string]any{"Items": list, "Loose": loose, "Grouped": len(vs) - len(loose), "Total": len(vs)})
 }
 

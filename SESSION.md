@@ -3,9 +3,17 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-28** (staging and production run `v20261228-3ee0274fd72d`, names and revision fix; schema version 6. Item pages, ADR 0011, are on `feat/items`.)
+**Last updated: 2026-12-28** (staging and production run `v20261228-3ee0274fd72d`, names and revision fix; schema version 6. Item pages (ADR 0011, #50) in production as `v20261228-4cfdb1aa29c2`; item names on `feat/item-names`.)
 
-## Items by SKU family (2026-12-28, `feat/items`, ADR 0011)
+## Item names (2026-12-28, `feat/item-names`, ADR 0011 amendment J4)
+- **Asked for:** `/items` should show the item's name, not its category.
+- **Decision J4:** an item is named by the words its product titles share, after dropping its fitment names ("Foot Pegs"). One product keeps its title; nothing shared gives the first title and "+N more". The category stays as a column.
+- **Tests:** `TestItemTitle_SharedWordsWithoutFitment`, row J1 updated. **`make verify` (2026-12-28): PASS**; golangci-lint: 0 issues.
+
+## Items by SKU family (2026-12-28, #50, ADR 0011; in production 2026-12-28)
+- **Rollout:**
+  - staging eks-prod-gitops#35: healthz/readyz 200, Keycloak postdeploy 22/22 (after an SSO re-login);
+  - production #36: live-smoke all ok, no error logs, tagged `promoted-v20261228-4cfdb1aa29c2`.
 - **Asked for:** one page per item (e.g. pegs) with stock, unit costs, variations (fitment, colour), prices, sales over time and to date, and attribution (search, organic, CPC, social).
 - **Owner decisions:** J1 item = SKU family across Shopify products; J2 sales from shop_ingestor, deployed and extended (no order sync here); J3 attribution credits the last visit.
 - **Built (read-only, nothing stored):**
