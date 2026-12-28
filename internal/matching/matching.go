@@ -181,6 +181,19 @@ func (ix *Index) Mapping(supplierID int64, l Line) (Mapping, bool) {
 	return m, ok
 }
 
+// ItemMapping returns this supplier's newest live mapping to an item, so a
+// line matched to that item can inherit the conversion last approved for it.
+func (ix *Index) ItemMapping(supplierID int64, itemID string) (Mapping, bool) {
+	var best Mapping
+	found := false
+	for _, m := range ix.mappings {
+		if m.SupplierID == supplierID && m.ItemID == itemID && supplierID != 0 && (!found || m.ID > best.ID) {
+			best, found = m, true
+		}
+	}
+	return best, found
+}
+
 // Suggest runs the ladder for one line. supplierID 0 means the supplier is
 // not resolved yet (no mapping lookup).
 func (ix *Index) Suggest(supplierID int64, l Line) Suggestion {

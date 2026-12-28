@@ -49,7 +49,7 @@ This ADR adds three workflows and extends one.
 
 | Workflow | Routes | Permission | Writes |
 |---|---|---|---|
-| `document-resolution` (new) | `POST /documents/{id}/supplier`, `POST /documents/{id}/lines`, `POST /documents/{id}/terms` | `cost:review` | `document_resolutions`, `audit_events` |
+| `document-resolution` (new) | `POST /documents/{id}/supplier`, `POST /documents/{id}/lines`, `POST /documents/{id}/terms` | `cost:review` | `document_resolutions`, `extraction_edits` (values entered on the line form, amended 2026-12-27), `audit_events` |
 | `invoice-approval` (new) | `POST /documents/{id}/approve`, `POST /documents/{id}/reject` | `cost:approve` | `invoices`, `invoice_lines`, `cost_records`, `suppliers`, `supplier_aliases`, `supplier_item_relationships`, `supplier_sku_mappings`, `document_rejections`, `audit_events` |
 | `cost-correction` (new) | `POST /cost-records/{id}/correct` | `cost:approve` | `cost_records`, `audit_events` |
 | `supplier` (extended) | adds `POST /suppliers/{id}/aliases`, `POST /suppliers/{id}/relationships` | `supplier:write` | adds `supplier_aliases`, `supplier_item_relationships` |
@@ -85,6 +85,25 @@ goes:
 
 The steps are read routes (`finance:read`; read-only without `cost:review`). The write
 routes are unchanged.
+
+**The invoice content screen asks, it does not suggest** (owner request, 2026-12-27).
+Each line is a form: what the line is (a stock item, excluded with a reason, or a
+charge), its DevMoto SKU, its units per purchase unit, and its values (supplier part
+no., description, colour, quantity, unit, unit price, line total), each flagged when
+the invoice does not print it. The text candidates are no longer listed; a
+keystroke-filtered search is a later change. Prefills are only deterministic: a
+printed SKU, or this supplier's approved mapping (SKU and conversion), and for a
+matched item, the conversion last approved for that supplier and item.
+- **A SKU the catalog has** fills the line's missing description and colour from the
+  item. They are shown, not stored. A value the reviewer changes is stored as a
+  correction to that invoice line only (`extraction_edits`, reason "entered on the
+  invoice content form", written in the same transaction as the resolutions). The
+  catalog is never changed; Shopify stays read-only.
+- **A SKU the catalog does not have** is saved with the line and blocks approval
+  ("not in the Shopify catalog yet"). Once Shopify has it and a sync runs, the line
+  links to the one active item with that SKU and approval can go through. A cost is
+  never stored without a catalog item.
+- **A conversion may be left blank** while saving. Approval blocks until it is entered.
 
 The review screen (`/documents/{id}`) gains three resolution forms. Each one appends a
 row to `document_resolutions`, keyed by extraction and target (`supplier`,
