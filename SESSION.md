@@ -3,9 +3,29 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-27** (M3 built, merged and promoted to production: `v20261227-d0bb5f09da40`, schema version 5. Extraction runs on Claude Sonnet 5.6 through the management account; first production extraction succeeded after a trust-policy fix).
+**Last updated: 2026-12-28** (staging and production both run `v20261227-38a2003436bf`, the per-line invoice content form; schema version 5. Pinned images are now protected from ECR expiry and checked on every gitops PR).
 
-## Invoice content form (2026-12-27, `feat/line-form`)
+## Deploy and image retention (2026-12-28)
+- **Rollout of #47:** staging and production both moved to `v20261227-38a2003436bf` (`sha256:a25e85f0…`).
+  - Staging first, eks-prod-gitops#29: health 200; the shop_keycloak staging postdeploy passed 22/22.
+  - Then production, eks-prod-gitops#28: web and extract rolled out; `live-smoke.sh` with `EXPECT_IMAGE` all ok; no errors in the logs.
+  - The owner authorised both merges.
+- **Incident:** `eks-lifecycle up` stalled in the apps stage on `Deployment/devmoto-staging/shop-product-portfolio status: 'Failed'` (`Init:ImagePullBackOff`).
+  - Staging had been left pinned to `v20261215-523e07fd4ea1`, because recent promotions moved production only.
+  - The ECR lifecycle rule "keep the last 10 `v*` images" had expired that image.
+  - The old pod ran from the node's cache; the recreated cluster couldn't pull it.
+- **Lesson:** a second tag alone does not protect an image. An image matches a `tagPrefixList` rule if any of its tags matches. What protects it is a higher-priority rule: per the ECR docs, "an image that matches the tagging requirements of a rule cannot be expired … by a rule with a lower priority". A lifecycle preview confirmed it.
+- **Fix, applied and merged with the owner's authorisation:**
+  - **eks-prod#51:** new rule 1 keeps up to 200 `promoted-*` images, on the shop-product-portfolio, keycloak and keycloak-reconciler repositories. It also adds two GitHub OIDC roles for eks-prod-gitops:
+    - `ecr-check`: PRs and main, describe only;
+    - `ecr-promote`: main only, re-tag only, no layer upload.
+  - **eks-prod-gitops#30:** a new `images` workflow with `scripts/images.sh`.
+    - *check* (every PR and every push to main) fails if a pinned digest is gone from ECR.
+    - *protect* (main) tags each pinned image `promoted-<tag>`. The first run tagged the current app and Keycloak pins.
+- **Process from now on:** promote staging (`apps/devmoto-staging`) in the same change as production. `kubectl` needs `aws eks update-kubeconfig --name eks-prod` after a cluster recreate.
+
+
+## Invoice content form (2026-12-27, #47, in production 2026-12-28)
 - **Owner request:** remove the suggestion and match columns; ask for each line's missing values instead. A known SKU inherits its values, which can be overwritten. Keystroke search comes later.
 - **Owner decisions:** a SKU not in the catalog is saved and holds approval until a sync brings the item in; an overwritten value changes this invoice line only.
 - Each line is a card: "this line is" (stock item / excluded / charge, inputs swap with CSS `:has`), DevMoto SKU, units per purchase unit, and the line values (flagged "not printed", "from catalog" or ✎).
