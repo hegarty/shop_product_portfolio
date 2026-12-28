@@ -3,6 +3,7 @@ package costs
 import (
 	"context"
 	"errors"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,11 @@ func scanInvoice(row pgx.Row) (Invoice, error) {
 		&x.SupersedesInvoiceID, &x.SupersededByID, &x.CreditsInvoiceID, &x.DuplicateNote, &x.MethodVersion, &x.ApprovedBy, &x.ApprovedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return x, ErrNotFound
+	}
+	// Invoices approved before the revision fix may store the invoice number
+	// as their revision; it is not one, so it is not shown.
+	if x.Revision != nil && extraction.SameIdentifier(*x.Revision, x.Number) {
+		x.Revision = nil
 	}
 	return x, err
 }

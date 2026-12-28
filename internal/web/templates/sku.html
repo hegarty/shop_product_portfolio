@@ -13,7 +13,7 @@
   <dt>Status</dt><dd><span class="badge {{.R.Status}}" data-testid="status">{{.R.Status}}</span>
     {{if eq .R.Status "reserved"}}<span class="muted">waiting for the SKU to appear in Shopify</span>{{end}}</dd>
   <dt>Guideline</dt><dd data-testid="reservation-version">v{{.R.GuidelineVersion}}</dd>
-  <dt>Reserved</dt><dd>{{when .R.ReservedAt}} by <span data-testid="reserved-by">{{.R.ReservedBy}}</span></dd>
+  <dt>Reserved</dt><dd>{{when .R.ReservedAt}} by <span data-testid="reserved-by">{{who .R.ReservedBy}}</span></dd>
   <dt>For</dt><dd>{{.R.Note}}</dd>
   <dt>Inputs</dt><dd><code>{{.R.Input.Category}}</code> {{join .R.Input.Models " "}} · item {{join .R.Input.Item " "}} · attributes {{join .R.Input.Attributes " "}}{{if .R.Input.PackQty}} · pack {{.R.Input.PackQty}}{{end}}{{if .R.Input.Kit}} · kit{{end}}</dd>
   {{if .R.MatchedInventoryItemID}}

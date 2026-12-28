@@ -486,6 +486,7 @@ func TestApprove_ProformaApprovedAndFXRequired(t *testing.T) {
 	f := extractiontest.ApprovableInvoice("PI-800")
 	f.Draft.Document.Kind = "proforma"
 	f.Draft.Header["currency"] = extractiontest.V("EUR")
+	f.Draft.Header["revision"] = extractiontest.V("pi-800") // the number again, as models write it
 	doc := e.Extracted(f, "proforma")
 	r := resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"})
 	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "fx:") || strings.Contains(b, "kind:") {
@@ -512,6 +513,11 @@ func TestApprove_ProformaApprovedAndFXRequired(t *testing.T) {
 	// 347.60 EUR × 1.25 ÷ 40 = 10.8625 USD
 	if p := latest[fixtures.ItemPegBlack]; inv.Kind != "proforma" || p.UnitCost != "10.862500" || p.Currency != "EUR" || p.ShopCurrency != "USD" {
 		t.Errorf("proforma EUR: kind %s, %+v", inv.Kind, p)
+	}
+	// A revision that only repeats the invoice number is stored as none.
+	var rev *string
+	if err := e.Pool.QueryRow(ctx, `SELECT revision FROM invoices WHERE id=$1`, inv.ID).Scan(&rev); err != nil || rev != nil {
+		t.Errorf("stored revision = %v (%v), want NULL", rev, err)
 	}
 }
 

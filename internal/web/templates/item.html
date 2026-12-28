@@ -9,7 +9,7 @@
 <h2 id="financials">Financials</h2>
 <dl class="grid" data-testid="financials">
   <dt>Unit cost</dt><dd data-testid="item-cost" data-source="{{.Cost.Source}}">{{if .Cost.Value}}<strong>{{.CostDisplay}} {{.Cost.Currency}}</strong> <span class="badge {{if eq .Cost.Source "shopify_unverified"}}warn{{end}}">{{if eq .Cost.Source "approved"}}approved{{else}}Shopify, unverified{{end}}</span> <span class="muted">{{.CostLabel}}</span>{{else}}<span class="badge warn">missing — no trusted cost source</span>{{end}}</dd>
-  {{with .Current}}<dt>How it was computed</dt><dd data-testid="cost-inputs">line {{.LinePosition}} of <a href="/documents/{{.DocumentID}}#approve">invoice {{.InvoiceNo}}</a>: {{.LineTotal}} {{.Currency}}{{with .FXRate}} × {{.}} (rate to USD){{end}} ÷ ({{.PurchaseQty}} × {{.Conv}} = {{.InventoryQty}} units) = {{.Display}} {{.ShopCurrency}} · method {{.MethodVersion}} · approved by {{.ApprovedBy}} {{when .ApprovedAt}}</dd>{{end}}
+  {{with .Current}}<dt>How it was computed</dt><dd data-testid="cost-inputs">line {{.LinePosition}} of <a href="/documents/{{.DocumentID}}#approve">invoice {{.InvoiceNo}}</a>: {{.LineTotal}} {{.Currency}}{{with .FXRate}} × {{.}} (rate to USD){{end}} ÷ ({{.PurchaseQty}} × {{.Conv}} = {{.InventoryQty}} units) = {{.Display}} {{.ShopCurrency}} · method {{.MethodVersion}} · approved by {{who .ApprovedBy}} {{when .ApprovedAt}}</dd>{{end}}
   <dt>Price</dt><dd>{{if .Price}}{{.Price}} {{.PriceCur}}{{else}}—{{end}}</dd>
   <dt>Est. unit gross profit</dt><dd data-testid="item-margin">{{.MarginLabel}}</dd>
 </dl>

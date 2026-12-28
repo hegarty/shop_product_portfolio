@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Severity of a check result.
@@ -108,6 +109,9 @@ func Run(d Draft) []Check {
 		if v.Presence == "inferred" || v.Presence == "calculated" {
 			add("presence", Warning, f, "%s is %s, not printed; confirm it", f, v.Presence)
 		}
+	}
+	if RevisionRepeatsNumber(d) {
+		add("revision", Warning, "header.revision", "the revision repeats the invoice number, so it is not a revision: it is stored as no revision (correct it if a revision is printed)")
 	}
 	switch d.Document.Kind {
 	case "proforma":
@@ -225,4 +229,28 @@ func HasBlocking(cs []Check) bool {
 		}
 	}
 	return false
+}
+
+// RevisionRepeatsNumber reports whether the draft's revision is the invoice
+// number again (letters and digits compared, case-insensitive). Models copy
+// the number there when nothing else is printed; such a value says nothing
+// and is stored as no revision (approval) and not shown (pages).
+func RevisionRepeatsNumber(d Draft) bool {
+	return SameIdentifier(d.Header["revision"].String(), d.Header["invoice_number"].String())
+}
+
+// SameIdentifier compares two printed identifiers by their letters and
+// digits, ignoring case; empty never matches.
+func SameIdentifier(a, b string) bool {
+	key := func(s string) string {
+		var out []rune
+		for _, r := range strings.ToLower(s) {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				out = append(out, r)
+			}
+		}
+		return string(out)
+	}
+	ka := key(a)
+	return ka != "" && ka == key(b)
 }

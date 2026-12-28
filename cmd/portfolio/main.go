@@ -19,6 +19,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
+	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/runtime"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
@@ -92,6 +93,7 @@ func run() error {
 	srv := &web.Server{
 		Auth: authn, Pool: pool, Now: time.Now, Log: log,
 		Catalog:      &catalog.Reader{Pool: pool, Tenant: cfg.Tenant},
+		Names:        &operators.Directory{Pool: pool, Tenant: cfg.Tenant, Log: log},
 		Reservations: &reservations.Store{Pool: pool, Tenant: cfg.Tenant, Now: time.Now},
 		Suppliers:    &suppliers.Store{Pool: pool, Tenant: cfg.Tenant, Now: time.Now},
 		// A sync every SYNC_INTERVAL_MINUTES; flag data stale after missing three.

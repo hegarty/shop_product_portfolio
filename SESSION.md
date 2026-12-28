@@ -5,6 +5,15 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-28** (staging and production both run `v20261227-38a2003436bf`, the per-line invoice content form; schema version 5. Pinned images are now protected from ECR expiry and checked on every gitops PR).
 
+## Names and revision (2026-12-28, `feat/names-and-revision`)
+- **From the first real approval** (invoice #1, a proforma): the page said "rev <invoice number>" and "by <Keycloak UUID>".
+- **Revision:**
+  - the prompt is now `prompt-v3`: revision only when a revision marker is printed;
+  - a revision that repeats the invoice number gets a warning and is stored as none;
+  - pages hide it, invoice #1 included (it is append-only, so it is not rewritten).
+- **Names:** migration 0006 adds `operator_names`, upserted at OIDC sign-in and seeded from existing sessions. The `who` template function shows the name with the ID on hover; configured operators use their configured names.
+- **Tests:** new rows I17 and I18. **`make verify` (2026-12-28): PASS**; golangci-lint: 0 issues.
+
 ## Deploy and image retention (2026-12-28)
 - **Rollout of #47:** staging and production both moved to `v20261227-38a2003436bf` (`sha256:a25e85f0…`).
   - Staging first, eks-prod-gitops#29: health 200; the shop_keycloak staging postdeploy passed 22/22.

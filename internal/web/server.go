@@ -27,6 +27,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/dbx"
 	"github.com/hegarty/shop_product_portfolio/internal/documents"
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
+	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 )
@@ -39,7 +40,9 @@ var staticFS embed.FS
 
 // Server holds the UI's dependencies.
 type Server struct {
-	Auth         *auth.Authenticator
+	Auth *auth.Authenticator
+	// Names shows operator IDs as names (nil: configured operators only).
+	Names        *operators.Directory
 	Catalog      *catalog.Reader
 	Reservations *reservations.Store
 	Suppliers    *suppliers.Store

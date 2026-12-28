@@ -175,6 +175,24 @@ func NewExternal(src SessionSource) *Authenticator {
 	return &Authenticator{external: src, now: time.Now, SecureCookie: true, TTL: 12 * time.Hour}
 }
 
+// Names are the configured operators' display names by ID (password and
+// single-operator modes); OIDC operators are named at sign-in instead.
+func (a *Authenticator) Names() map[string]string {
+	m := map[string]string{}
+	if a == nil {
+		return m
+	}
+	for id, o := range a.operators {
+		if o.Name != "" {
+			m[id] = o.Name
+		}
+	}
+	if a.single != nil && a.single.Name != "" {
+		m[a.single.ID] = a.single.Name
+	}
+	return m
+}
+
 // SingleOperator reports whether sign-in is disabled.
 func (a *Authenticator) SingleOperator() bool { return a.single != nil }
 

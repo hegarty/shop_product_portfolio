@@ -5,7 +5,7 @@
 <table data-testid="suppliers">
   <thead><tr><th>Name</th><th>Contact</th><th>Inventory items</th><th>Created</th></tr></thead>
   <tbody>{{range .Suppliers}}
-    <tr data-testid="supplier-row"><td><a href="/suppliers/{{.ID}}">{{.Name}}</a></td><td>{{.ContactEmail}}</td><td>{{.ItemCount}}</td><td>{{when .CreatedAt}} by {{.CreatedBy}}</td></tr>
+    <tr data-testid="supplier-row"><td><a href="/suppliers/{{.ID}}">{{.Name}}</a></td><td>{{.ContactEmail}}</td><td>{{.ItemCount}}</td><td>{{when .CreatedAt}} by {{who .CreatedBy}}</td></tr>
   {{else}}<tr><td colspan="4">No suppliers yet.</td></tr>{{end}}</tbody>
 </table>
 {{end}}{{end}}

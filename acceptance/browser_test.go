@@ -353,7 +353,8 @@ func TestBrowser_ReserveSKU(t *testing.T) {
 	}
 	reservationPath := u.path()
 	u.reload()
-	if u.text(`[data-testid=reservation-version]`) != "v1.3" || u.text(`[data-testid=status]`) != "reserved" || u.text(`[data-testid=reserved-by]`) != harness.Reserver {
+	if u.text(`[data-testid=reservation-version]`) != "v1.3" || u.text(`[data-testid=status]`) != "reserved" || u.text(`[data-testid=reserved-by]`) != "Reserver" ||
+		u.pg().MustElement(`[data-testid=reserved-by] .who`).MustAttribute("title") == nil || *u.pg().MustElement(`[data-testid=reserved-by] .who`).MustAttribute("title") != harness.Reserver {
 		t.Fatal("reservation did not persist with its version and actor")
 	}
 	var dbVersion string

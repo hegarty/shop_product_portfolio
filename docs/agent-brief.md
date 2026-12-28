@@ -18,6 +18,7 @@ and the owner performs production actions.
 | Kind | Data | Where |
 |---|---|---|
 | Authoritative | SKU reservations, suppliers, supplier ↔ inventory item links, audit events | `product_portfolio.sku_reservations`, `suppliers`, `supplier_inventory_items`, `audit_events` |
+| Sign-in (ADR 0008) | Server-side sessions; operator display names for pages (from the ID token at sign-in) | `oidc_sessions`, `operator_names` |
 | Authoritative (ADR 0009) | Financial source documents (bytes in S3 `DOCUMENTS_BUCKET`), extraction jobs, untrusted extraction drafts, reviewer corrections | `documents`, `document_jobs`, `document_extractions`, `extraction_edits` |
 | Authoritative (interim) | Inventory observations (until shop_ingestor ADR-0016 lands) | `inventory_observations` |
 | Projection of Shopify | products, variants, inventory items, locations, prices, unit costs, SKU history | `catalog_*` |
