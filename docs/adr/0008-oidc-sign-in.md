@@ -39,6 +39,11 @@ default.
   Secure, HttpOnly, SameSite=**Lax**, Path=/, 12 h `Max-Age`, and the same 12 h
   absolute expiry enforced server-side. Every sign-in issues a new id and ends any
   earlier session in that browser.
+- **Operator names (amended 2026-12-28).** Writes record the operator ID, which is the
+  subject (a UUID). Sign-in also upserts the token's `name`, or `preferred_username`,
+  into `operator_names` (migration 0006, expand-only), in the same transaction as the
+  session. Pages show that name, with the ID on hover. The audit trail still records
+  only the ID.
 - **Why SameSite=Lax:** a sign-in that started from a cross-site link (an invitation
   email) returns through a redirect chain. Browsers withhold Strict cookies for that
   whole chain, which loops back to sign-in. State changes stay protected by the

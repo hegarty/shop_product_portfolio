@@ -22,11 +22,27 @@ func (p *PGStore) Create(ctx context.Context, s Stored) error {
 	if _, err := p.Pool.Exec(ctx, `DELETE FROM oidc_sessions WHERE expires_at < $1`, s.CreatedAt); err != nil {
 		return err
 	}
-	_, err := p.Pool.Exec(ctx, `INSERT INTO oidc_sessions
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, `INSERT INTO oidc_sessions
 		(id_hash, tenant_id, issuer, subject, display_name, roles, csrf, id_token, sid, created_at, expires_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		s.IDHash, p.Tenant, s.Issuer, s.Subject, s.Name, s.Roles, s.CSRF, s.IDToken, s.SID, s.CreatedAt, s.ExpiresAt)
-	return err
+		s.IDHash, p.Tenant, s.Issuer, s.Subject, s.Name, s.Roles, s.CSRF, s.IDToken, s.SID, s.CreatedAt, s.ExpiresAt); err != nil {
+		return err
+	}
+	// The name pages show for this operator ID (migration 0006).
+	if s.Name != "" {
+		if _, err := tx.Exec(ctx, `INSERT INTO operator_names (tenant_id, operator_id, display_name, updated_at)
+			VALUES ($1,$2,$3,$4)
+			ON CONFLICT (tenant_id, operator_id) DO UPDATE SET display_name = EXCLUDED.display_name, updated_at = EXCLUDED.updated_at`,
+			p.Tenant, s.Subject, s.Name, s.CreatedAt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // Get implements Store.

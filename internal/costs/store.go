@@ -522,13 +522,6 @@ func (s *Store) Approve(ctx context.Context, req ApproveRequest) (Invoice, bool,
 		dd, _ := ParseDate(t.FXDate)
 		fxRate, fxSource, fxDate = &rs, &src, &dd
 	}
-	opt := func(v extraction.Value) *string {
-		if v.Text == nil {
-			return nil
-		}
-		x := strings.TrimSpace(*v.Text)
-		return &x
-	}
 	var supersedes, creditsID *int64
 	if t.SupersedesInvoiceID != 0 {
 		supersedes = &t.SupersedesInvoiceID
@@ -547,7 +540,7 @@ func (s *Store) Approve(ctx context.Context, req ApproveRequest) (Invoice, bool,
 			supersedes_invoice_id, credits_invoice_id, duplicate_note, checks, method_version, approved_by, approved_at, idempotency_key)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING id`,
 		s.Tenant, req.DocumentID, r.Extraction.ID, supplierID, d.Document.Kind, strings.TrimSpace(d.Header["invoice_number"].String()),
-		matching.Key(d.Header["invoice_number"].String()), opt(d.Header["revision"]), date, cur, opt(d.Header["incoterm"]),
+		matching.Key(d.Header["invoice_number"].String()), revision(d), date, cur, opt(d.Header["incoterm"]),
 		opt(d.Header["purchase_order_ref"]), subtotal, Stored(total), fxRate, fxDate, fxSource, supersedes, creditsID, dupNote,
 		checksJSON, MethodVersion, req.Actor, now, req.IdempotencyKey).Scan(&invID)
 	if err != nil {
@@ -980,4 +973,22 @@ func audit(ctx context.Context, tx pgx.Tx, tenant, actor, action, entity string,
 	_, err := tx.Exec(ctx, `INSERT INTO audit_events (tenant_id, actor, action, entity_type, entity_id, detail, occurred_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`, tenant, actor, action, entity, fmt.Sprint(id), d, at)
 	return err
+}
+
+// opt is a printed value, trimmed; nil when not printed.
+func opt(v extraction.Value) *string {
+	if v.Text == nil {
+		return nil
+	}
+	x := strings.TrimSpace(*v.Text)
+	return &x
+}
+
+// revision is the draft's revision for the invoice row: none when it only
+// repeats the invoice number (extraction.RevisionRepeatsNumber).
+func revision(d extraction.Draft) *string {
+	if extraction.RevisionRepeatsNumber(d) {
+		return nil
+	}
+	return opt(d.Header["revision"])
 }

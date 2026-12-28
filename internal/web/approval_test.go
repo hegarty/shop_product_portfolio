@@ -226,3 +226,32 @@ func TestLineForm_EntersInheritsAndOverwritesValues(t *testing.T) {
 		t.Error("review does not hold approval for the unknown SKU")
 	}
 }
+
+// TestPages_ShowOperatorNames: pages show who did something by name, the
+// recorded operator ID kept on hover; names from sign-in (operator_names)
+// are escaped, and an ID with no known name is shown as is.
+func TestPages_ShowOperatorNames(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	app := e.StartApp()
+	admin := app.Login(t, harness.Admin)
+	res := admin.Post(t, "/suppliers", url.Values{"name": {"Named Co"}, "idempotency_key": {"n1"}})
+	_ = res.Body.Close()
+	if _, page := get(t, admin, "/suppliers/1"); !strings.Contains(page, `<span class="who" title="admin">Admin</span>`) {
+		t.Errorf("supplier page does not name its creator:\n%s", page)
+	}
+	if _, err := e.Pool.Exec(context.Background(), `INSERT INTO operator_names (tenant_id, operator_id, display_name, updated_at)
+		VALUES ($1, 'subj-1', '<b>Pat</b>', now())`, harness.Tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Suppliers().Create(context.Background(), suppliers.CreateRequest{Name: "Subject Co", IdempotencyKey: "s1", Actor: "subj-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Suppliers().Create(context.Background(), suppliers.CreateRequest{Name: "Unknown Co", IdempotencyKey: "s2", Actor: "subj-2"}); err != nil {
+		t.Fatal(err)
+	}
+	_, list := get(t, admin, "/suppliers")
+	if !strings.Contains(list, `<span class="who" title="subj-1">&lt;b&gt;Pat&lt;/b&gt;</span>`) || !strings.Contains(list, "subj-2") {
+		t.Errorf("suppliers list: names not resolved and escaped:\n%s", list)
+	}
+}

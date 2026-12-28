@@ -19,6 +19,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/harness"
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth/oidctest"
+	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 	"github.com/hegarty/shop_product_portfolio/internal/testenv"
@@ -116,6 +117,11 @@ func TestOIDC_SignInAuthorizeLogout(t *testing.T) {
 	}
 	if err := json.Unmarshal(res.Body, &me); err != nil || me.Issuer != p.Issuer() || me.Subject == "" || strings.Join(me.Roles, ",") != "viewer" {
 		t.Fatalf("/auth/me = %+v %v", me, err)
+	}
+	// Sign-in records the operator's name for pages (migration 0006): the
+	// audit trail keeps the subject, pages show "Pat Viewer".
+	if got := (&operators.Directory{Pool: e.Pool, Tenant: harness.Tenant}).Name(me.Subject); got != "Pat Viewer" {
+		t.Errorf("operator name for %s = %q, want Pat Viewer", me.Subject, got)
 	}
 
 	// Authorization on the server: viewer may read, may not reserve SKUs.

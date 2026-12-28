@@ -231,3 +231,36 @@ func TestCorrections_ApplyAndAppend(t *testing.T) {
 		t.Error("charge kind outside the enum accepted")
 	}
 }
+
+// TestChecks_RevisionRepeatingTheNumberIsNotARevision: a revision that is
+// the invoice number again (letters and digits, any case) is warned about
+// and is not a revision; a real revision marker is left alone.
+func TestChecks_RevisionRepeatingTheNumberIsNotARevision(t *testing.T) {
+	d := extractiontest.ProformaSets().Draft // revision printed as the number
+	if !extraction.RevisionRepeatsNumber(d) {
+		t.Fatal("revision equal to the invoice number not detected")
+	}
+	var found bool
+	for _, c := range extraction.Run(d) {
+		if c.Name == "revision" && c.Severity == extraction.Warning && c.Path == "header.revision" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no revision warning")
+	}
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{{"PI-20261101-2", "pi 20261101/2", true}, {"Rev. 2", "PI-20261101-2", false}, {"", "", false}, {"alice20261108-1", "ALICE20261108-1", true}} {
+		if got := extraction.SameIdentifier(c.a, c.b); got != c.same {
+			t.Errorf("SameIdentifier(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+	d.Header["revision"] = extraction.Value{Text: ptr("Rev. 2"), Presence: "explicit", Confidence: "high"}
+	if extraction.RevisionRepeatsNumber(d) {
+		t.Error("a real revision treated as the number")
+	}
+}
+
+func ptr(s string) *string { return &s }

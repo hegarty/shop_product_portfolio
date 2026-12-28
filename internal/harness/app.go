@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
+	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 	"github.com/hegarty/shop_product_portfolio/internal/web"
@@ -89,6 +90,7 @@ func (e *Env) start(a *auth.Authenticator) *App {
 	t := e.T
 	srv := &web.Server{
 		Auth: a, Catalog: e.Reader(), Pool: e.Pool, Now: e.Clock.Now,
+		Names:          &operators.Directory{Pool: e.Pool, Tenant: Tenant},
 		Reservations:   &reservations.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
 		Suppliers:      &suppliers.Store{Pool: e.Pool, Tenant: Tenant, Now: e.Clock.Now},
 		Log:            slog.New(slog.NewJSONHandler(io.Discard, nil)),

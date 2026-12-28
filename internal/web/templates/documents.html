@@ -9,7 +9,7 @@
     <tr data-testid="document-row"><td><a href="/documents/{{.ID}}">{{.ID}}</a></td>
       <td><a href="/documents/{{.ID}}">{{.OriginalFilename}}</a></td><td>{{.DeclaredType}}</td>
       <td><span class="badge" data-testid="document-status">{{.Status}}</span></td>
-      <td>{{when .UploadedAt}} by {{.UploadedBy}}</td></tr>
+      <td>{{when .UploadedAt}} by {{who .UploadedBy}}</td></tr>
   {{else}}<tr><td colspan="5">No documents yet.</td></tr>{{end}}</tbody>
 </table>
 {{end}}{{end}}

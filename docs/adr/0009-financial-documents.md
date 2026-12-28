@@ -73,7 +73,7 @@ and `document_extractions`, plus audit rows as `system:extract-worker`.
 - The merged output is decoded strictly in Go. Unknown or missing fields and
   out-of-range enums are rejected. With no constrained decoding on the model side, this
   is the only shape guarantee.
-- Drafts store `model_id`, `prompt_version` (`prompt-v2`), `schema_version`, and token
+- Drafts store `model_id`, `prompt_version` (`prompt-v3` since 2026-12-28: revision is only a printed revision marker, never the invoice number again), `schema_version`, and token
   counts summed across the section calls.
 - Bank and payment details are not in the schema.
 

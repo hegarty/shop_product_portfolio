@@ -13,14 +13,31 @@ import (
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/extraction"
+	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
 )
 
 var pageNames = []string{"login", "error", "catalog", "product", "item", "skus", "sku_form", "sku", "suppliers", "supplier_form", "supplier", "documents", "document_form", "document"}
 
 func (s *Server) parse() error {
+	if s.Names == nil {
+		s.Names = &operators.Directory{}
+	}
+	if s.Names.Static == nil {
+		s.Names.Static = s.Auth.Names()
+	}
 	funcs := template.FuncMap{
+		// who shows an operator ID as its name, keeping the ID on hover.
+		"who": func(id string) template.HTML {
+			n := s.Names.Name(id)
+			if n == id {
+				return template.HTML(template.HTMLEscapeString(id)) //nolint:gosec // G203: escaped above
+			}
+			return template.HTML(`<span class="who" title="` + template.HTMLEscapeString(id) + `">` + template.HTMLEscapeString(n) + `</span>`) //nolint:gosec // G203: both parts escaped
+		},
 		"num":       num,
+		"sameID":    extraction.SameIdentifier,
 		"when":      when,
 		"skuNS":     skuguide.Namespace,
 		"join":      strings.Join,

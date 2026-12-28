@@ -8,7 +8,7 @@
   <tbody>{{range .Reservations}}
     <tr data-testid="reservation-row"><td><a href="/skus/{{.ID}}"><code>{{.SKU}}</code></a></td>
       <td><span class="badge {{.Status}}">{{.Status}}</span></td><td>v{{.GuidelineVersion}}</td>
-      <td>{{when .ReservedAt}} by {{.ReservedBy}}</td>
+      <td>{{when .ReservedAt}} by {{who .ReservedBy}}</td>
       <td>{{if .MatchedInventoryItemID}}<a href="/inventory-items/{{num .MatchedInventoryItemID}}">{{.MatchedTitle}}</a>{{end}}</td></tr>
   {{else}}<tr><td colspan="5">No reservations yet.</td></tr>{{end}}</tbody>
 </table>

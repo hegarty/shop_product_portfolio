@@ -6,7 +6,7 @@
 {{if .Error}}<p class="error" data-testid="form-error">{{.Error}}</p>{{end}}
 {{with .Notice}}<p class="ok" data-testid="flash">{{.}}</p>{{end}}
 <h1 data-testid="supplier-title">{{.Supplier.Name}}</h1>
-<p class="muted">{{if .Supplier.ContactEmail}}{{.Supplier.ContactEmail}} · {{end}}created {{when .Supplier.CreatedAt}} by {{.Supplier.CreatedBy}}</p>
+<p class="muted">{{if .Supplier.ContactEmail}}{{.Supplier.ContactEmail}} · {{end}}created {{when .Supplier.CreatedAt}} by {{who .Supplier.CreatedBy}}</p>
 {{if .Supplier.Notes}}<p>{{.Supplier.Notes}}</p>{{end}}
 
 <h2>Inventory items</h2>
@@ -16,7 +16,7 @@
   <tbody>{{range .Items}}
     <tr data-testid="linked-item" data-item="{{num .InventoryItemID}}"><td>{{if .SKU}}<code data-testid="linked-sku">{{.SKU}}</code>{{else}}(blank){{end}}</td>
       <td>{{if .ProductID}}<a href="/catalog/products/{{num .ProductID}}" data-testid="linked-title">{{.ProductTitle}}</a>{{end}} <span class="muted">{{.VariantTitle}}</span>{{if .Removed}} <span class="badge warn">removed</span>{{end}}</td>
-      <td><a href="/inventory-items/{{num .InventoryItemID}}"><code>{{.InventoryItemID}}</code></a></td><td>{{when .LinkedAt}} by {{.LinkedBy}}</td></tr>
+      <td><a href="/inventory-items/{{num .InventoryItemID}}"><code>{{.InventoryItemID}}</code></a></td><td>{{when .LinkedAt}} by {{who .LinkedBy}}</td></tr>
   {{else}}<tr><td colspan="4">No inventory items attached.</td></tr>{{end}}</tbody>
 </table>
 
@@ -29,7 +29,7 @@
     <tr data-testid="relationship" data-open="{{.Open}}" data-preferred="{{.Preferred}}"><td><a href="/inventory-items/{{num .InventoryItemID}}">{{if .SKU}}<code>{{.SKU}}</code>{{else}}(blank){{end}}</a> <span class="muted">{{.ProductTitle}}</span></td>
       <td>{{if .Preferred}}<span class="badge">preferred</span>{{end}}</td><td>{{.EffectiveFrom.Format "2006-01-02"}}</td>
       <td>{{with .EffectiveTo}}{{.Format "2006-01-02"}}{{else}}open{{end}}</td>
-      <td class="muted">{{with .SourceInvoiceID}}invoice #{{.}}{{else}}by {{$rel.CreatedBy}}{{end}}</td>
+      <td class="muted">{{with .SourceInvoiceID}}invoice #{{.}}{{else}}by {{who $rel.CreatedBy}}{{end}}</td>
       {{if $.Page.CanWrite}}<td>{{if .Open}}<form method="post" action="/suppliers/{{$.Page.Supplier.ID}}/relationships" class="inline">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="item" value="{{num .InventoryItemID}}">
         {{if .Preferred}}<button name="action" value="unprefer">Not preferred</button>{{else}}<button name="action" value="prefer" data-testid="prefer">Make preferred</button>{{end}}
@@ -39,7 +39,7 @@
 
 <h2>Names on documents</h2>
 <p class="muted">Printed names that resolve to this supplier when a document is reviewed.</p>
-<ul data-testid="aliases">{{range .Aliases}}<li>{{.Alias}} <span class="muted">({{if .SourceDocumentID}}from document #{{.SourceDocumentID}}{{else}}added by {{.CreatedBy}}{{end}})</span></li>{{else}}<li class="muted">None yet.</li>{{end}}</ul>
+<ul data-testid="aliases">{{range .Aliases}}<li>{{.Alias}} <span class="muted">({{if .SourceDocumentID}}from document #{{.SourceDocumentID}}{{else}}added by {{who .CreatedBy}}{{end}})</span></li>{{else}}<li class="muted">None yet.</li>{{end}}</ul>
 {{if .CanWrite}}<form method="post" action="/suppliers/{{.Supplier.ID}}/aliases" class="inline" data-testid="alias-form">
   <input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="alias" required maxlength="300" placeholder="name as printed"> <button type="submit">Add name</button>
 </form>{{end}}
@@ -47,7 +47,7 @@
 {{if .Invoices}}<h2>Approved invoices</h2>
 <table data-testid="supplier-invoices">
   <thead><tr><th>Invoice</th><th>Kind</th><th>Date</th><th>Total</th><th>Approved</th></tr></thead>
-  <tbody>{{range .Invoices}}<tr><td><a href="/documents/{{.DocumentID}}">#{{.ID}} {{.Number}}</a>{{with .SupersededByID}} <span class="badge">superseded</span>{{end}}</td><td>{{.Kind}}</td><td>{{.Date.Format "2006-01-02"}}</td><td>{{.Total}} {{.Currency}}</td><td>{{when .ApprovedAt}} by {{.ApprovedBy}}</td></tr>{{end}}</tbody>
+  <tbody>{{range .Invoices}}<tr><td><a href="/documents/{{.DocumentID}}">#{{.ID}} {{.Number}}</a>{{with .SupersededByID}} <span class="badge">superseded</span>{{end}}</td><td>{{.Kind}}</td><td>{{.Date.Format "2006-01-02"}}</td><td>{{.Total}} {{.Currency}}</td><td>{{when .ApprovedAt}} by {{who .ApprovedBy}}</td></tr>{{end}}</tbody>
 </table>{{end}}
 {{end}}
 
