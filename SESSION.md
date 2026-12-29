@@ -3,7 +3,37 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-28** (staging and production run `v20261228-c7eae8d74beb`: item pages, names and NJ Warehouse stock (ADR 0011 J1–J5); schema version 6. The ingestor side of sales is merged but not deployed: shop_docs ADR-0021.)
+**Last updated: 2026-12-29** (staging and production run `v20261228-c7eae8d74beb`; schema version 6. shop_ingestor is deployed and backfilled; the item Sales section (ADR 0011 step 4) is on branch `feat/item-sales`, not yet released.)
+
+## Item sales (2026-12-29, `feat/item-sales`, ADR 0011 step 4)
+- **Ingestor deployed (step 3):**
+  - shop_ingestor#45: DB credentials from Secrets Manager, tenant registration,
+    throttling, backfill until a clean full run, and the release job;
+  - eks-prod#53 (applied): push role and promoted-image rule; eks-lifecycle#32 retains
+    the role;
+  - eks-prod-gitops#41: the reconciler CronJob, every 30 minutes.
+
+  Shopify setup took four tries, each failing at start-up or on the first query:
+  1. app not installed;
+  2. Level 1 protected customer data not granted;
+  3. `read_products` missing (variant IDs on lines);
+  4. the updated scopes needed approving in the store.
+
+  First run: **3,778 orders, 0 failed, backfill complete**.
+- **Built here:**
+  - `internal/sales` reads the ingestor's tables in a `READ ONLY` transaction;
+  - the item page's Sales section: units to date and by month, the channel mix with
+    search / organic / paid (CPC) / social roll-ups, units per variation, and SKUs no
+    longer active;
+  - net sales for `finance:read` only.
+
+  The rules are in the ADR 0011 amendment of 2026-12-29.
+- **Tests:** row J3 (`TestItemSales_UnitsNetSalesMonthsAndChannels`,
+  `TestItems_SalesFromTheIngestor`). `internal/sales/salestest` creates the ingestor's
+  columns in test databases. **`make verify` (2026-12-29): PASS.**
+- **Staging** has no ingestor tables, so it will show "no sales source in this
+  environment".
+- **Next:** release, then promote to staging and production.
 
 ## Sales source: shop_ingestor work (2026-12-28, shop_docs ADR-0021)
 Option 1 from ADR 0011 (extend and deploy the ingestor). All merged; the ingestor is **not deployed**.
@@ -554,7 +584,9 @@ Live AWS state, checked read-only 2026-12-06:
 4. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).
 5. Authoritative kit BOM feed from Handled — none; composition shows unavailable.
 6. Platform: dedicated DB roles per service, network policies for `commerce-intel`. (The
-   shared `public.schema_migrations` collision was fixed 2026-12-28, shop_docs ADR-0021.)
+   shared `public.schema_migrations` collision was fixed 2026-12-28, shop_docs ADR-0021.
+   Item sales read the ingestor's tables with the shared credentials, in READ ONLY
+   transactions; a read-only role would replace that.)
 
 ## Findings worth remembering
 - Session cookies use `Max-Age`, not `Expires`: with the fixed test clock the browser

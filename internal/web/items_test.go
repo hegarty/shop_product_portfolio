@@ -3,9 +3,12 @@ package web_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
 	"github.com/hegarty/shop_product_portfolio/internal/harness"
+	"github.com/hegarty/shop_product_portfolio/internal/sales/salestest"
 )
 
 // TestItems_GroupVariantsBySKUFamilyAcrossProducts (ADR 0011): pegs sold
@@ -124,5 +127,70 @@ func TestItems_StockFromTheConfiguredLocationOnly(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("unknown location: missing %q", want)
 		}
+	}
+}
+
+// TestItems_SalesFromTheIngestor (ADR 0011 step 4): with shop_ingestor's
+// orders in the database, the item page shows units sold to date and by
+// month, the last-visit channel mix with the search / organic / paid /
+// social roll-ups, and units per variation; net sales only with
+// finance:read. Until the ingestor's backfill has finished, the page says
+// the totals may be partial.
+func TestItems_SalesFromTheIngestor(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	salestest.Install(t, e.Pool, harness.Tenant, "America/New_York")
+	at := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 12, 0, 0, 0, time.UTC) }
+	salestest.Order(t, e.Pool, harness.Tenant, "o1", at(10, 5), "USD", "organic_search",
+		salestest.Line{VariantID: fixtures.VarPegBlack, SKU: "PEG-UB-BK", Ordered: 3, Kept: 2, Net: "160.00"})
+	salestest.Order(t, e.Pool, harness.Tenant, "o2", at(11, 9), "USD", "paid_social",
+		salestest.Line{VariantID: fixtures.VarPegSilv, SKU: "PEG-UB-SV", Ordered: 1, Kept: 1, Net: "80.10"},
+		salestest.Line{SKU: "PEG-UB-CF", Ordered: 1, Kept: 1, Net: "95.50"})
+	app := e.StartApp()
+	fin := app.Login(t, harness.FinanceViewer)
+	viewer := app.Login(t, harness.Viewer)
+
+	_, page := get(t, fin, "/items/PEG")
+	for _, want := range []string{
+		`data-testid="sales-loading"`,
+		`data-testid="sales-units"><strong>4</strong> <span class="muted">(1 more ordered, then refunded or removed)`,
+		`data-testid="sales-net">335.60 USD`,
+		`data-month="Oct 2026"><td>Oct 2026</td><td>2 <span class="muted">(−1)`,
+		`data-month="Nov 2026"><td>Nov 2026</td><td>2<`,
+		`data-month="Dec 2026"><td>Dec 2026</td><td>0<`,
+		`data-channel="organic_search"><td>Organic search</td><td>2</td><td>50%`,
+		`data-channel="paid_social"><td>Paid social</td><td>2</td><td>50%`,
+		`data-rollup="search">Search (organic and paid): 2 (50%)`,
+		`data-rollup="paid">Paid / CPC (search, social, other): 2 (50%)`,
+		`data-rollup="social">Social (organic and paid): 2 (50%)`,
+		`data-testid="variant-sold">2<`, `data-testid="variant-net">160.00<`,
+		`data-testid="sales-retired"`, `<code>PEG-UB-CF</code></td><td>1</td>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("finance item page missing %q", want)
+		}
+	}
+	if strings.Contains(page, `data-testid="sales-unavailable"`) {
+		t.Error("sales marked unavailable with the ingestor's tables present")
+	}
+
+	_, page = get(t, viewer, "/items/PEG")
+	if !strings.Contains(page, `data-testid="sales-units"><strong>4</strong>`) || !strings.Contains(page, `data-testid="variant-sold">`) {
+		t.Error("units not shown to catalog:read")
+	}
+	for _, hidden := range []string{"sales-net", "variant-net", "335.60", "160.00"} {
+		if strings.Contains(page, hidden) {
+			t.Errorf("net sales shown without finance:read: %q", hidden)
+		}
+	}
+
+	salestest.Backfilled(t, e.Pool, harness.Tenant, at(11, 30))
+	_, page = get(t, viewer, "/items/PEG")
+	if strings.Contains(page, `data-testid="sales-loading"`) || !strings.Contains(page, "Full order history loaded 30 Nov 2026") {
+		t.Error("backfill completion not reflected")
+	}
+	_, page = get(t, viewer, "/items/MXW-SHL")
+	if !strings.Contains(page, `data-testid="sales-none"`) {
+		t.Error("an item without sales should say so")
 	}
 }

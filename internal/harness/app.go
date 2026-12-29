@@ -20,6 +20,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
+	"github.com/hegarty/shop_product_portfolio/internal/sales"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 	"github.com/hegarty/shop_product_portfolio/internal/web"
 )
@@ -96,6 +97,7 @@ func (e *Env) start(a *auth.Authenticator) *App {
 		Log:            slog.New(slog.NewJSONHandler(io.Discard, nil)),
 		FinanceEnabled: true, Documents: e.Docs(), Costs: e.Costs(),
 		StockLocation: e.StockLocation,
+		Sales:         &sales.Reader{Pool: e.Pool, Tenant: Tenant},
 	}
 	h, err := srv.Handler()
 	if err != nil {

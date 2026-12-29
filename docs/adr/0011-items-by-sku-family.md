@@ -1,6 +1,6 @@
 # 0011: Items: variants grouped by SKU family, and where their sales will come from
 
-**Status:** Accepted 2026-12-28 (owner decisions J1–J5). Item pages in production; sales and attribution wait for the ingestor's deployment (see the hand-off amendment).
+**Status:** Accepted 2026-12-28 (owner decisions J1–J5). Item pages in production. The ingestor is deployed and backfilled (2026-12-29); the Sales section is step 4 below.
 
 ## Context
 The owner wants one page per item. An item is a product like foot pegs, sold in several
@@ -140,11 +140,60 @@ Step 3, deployment:
 
 Step 4 (this service reading the ingestor's tables) is unchanged and still to come.
 
+### Amendment 2026-12-29: ingestor deployed, and the Sales section (step 4)
+**Step 3 done (2026-12-29).** shop_ingestor runs as a reconciler CronJob in eks-prod
+(eks-prod#53, eks-prod-gitops#41, shop_ingestor#45). Its own Shopify app,
+DevMoto-Ingestor, has:
+- scopes `read_orders` and `read_products` (variant and product IDs on lines need the
+  latter);
+- Level 1 protected customer data (orders and the visit journey; no names, emails,
+  phones or addresses);
+- Read all orders.
+
+The first run backfilled **3,778 orders, none failed**. From then on, each run reads
+orders updated in the last 24 hours.
+
+**Step 4, this service (read-only):**
+- **Source.** `internal/sales` reads the ingestor's `public.orders`,
+  `public.order_line_items`, `public.tenants` and `public.shopify_stores`.
+  - Each read runs in a `READ ONLY` transaction, so Postgres refuses any write.
+  - Both services sign in with the same RDS credentials (`commerce-intel/db-credentials`),
+    so no grant was needed. A dedicated read-only role would be stricter and is left for
+    when the services get separate database roles.
+- **Which item a line belongs to.** The variant's current SKU in the catalog projection.
+  When the catalog doesn't know the variant (deleted in Shopify, or never synced), the
+  SKU it was sold under.
+  - Re-SKUing a variant moves its history with it, as grouping follows Shopify's current
+    SKUs.
+  - Lines from variants that are no longer active are listed under the variations by SKU.
+- **Units** are those kept: refunded and removed units are excluded, and shown as "more
+  ordered".
+- **Net sales** are after all discounts, before tax.
+  - Shown only with `finance:read`, like the stock value at cost. Units and attribution
+    are `catalog:read`.
+  - Summed in the item's main currency; orders in another currency are flagged, not summed.
+- **Over time.** By calendar month in the tenant's time zone (the ingestor's
+  `tenants.timezone`), from the first sale to the current month, empty months included.
+  - The last 24 months are listed; earlier months count in the total.
+  - Bars are `<meter>` elements, because the CSP blocks inline styles.
+- **Attribution.** The ingestor's nine last-visit channels (version 1) with units, share
+  and net sales.
+  - The owner's terms are roll-ups that overlap by design: search (organic + paid),
+    organic (search + social), paid/CPC (search, social, other), social (organic + paid).
+  - "Unknown" means Shopify recorded no visit.
+- **States, never shown as zero:**
+  - no ingestor tables in the database (staging): "no sales source in this environment";
+  - backfill not finished (`shopify_stores.backfilled_at` empty): "still loading, totals
+    may be partial";
+  - an item with no sales: says so.
+- **Unchanged.** Still GET routes under `catalog:read`; `AllowedOperatorWrites` is
+  unchanged. Nothing is stored here.
+
 ## Consequences
 - An item page exists today for every guideline-built SKU family. Coverage depends on how
   many live SKUs follow the guideline. `/items` shows the count ("N of M active variants
   are grouped").
-- Sales stay empty until the ingestor is deployed and step 4 lands. The page says so rather than showing zero.
+- Sales come from the ingestor (step 4); an environment without its tables says so rather than showing zero.
 - Shopify's journey data is partial: no session cookie means no visit. "Unknown" will be
   a real share of orders and is shown as such.
 
