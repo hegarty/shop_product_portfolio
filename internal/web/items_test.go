@@ -59,6 +59,8 @@ func TestItems_GroupVariantsBySKUFamilyAcrossProducts(t *testing.T) {
 		`data-testid="item-price">89.00–149.00 USD`,
 		// 5 × 31.25 + 6 × 50.00; the UB silver variant has no stock on hand.
 		`data-testid="item-value">456.25 USD`,
+		// Unit cost range over the costed variants (UB black 31.25, LBX 50.00).
+		`data-testid="item-unit-cost">31.25–50.00 USD`,
 		`data-testid="sales-unavailable"`,
 	} {
 		if !strings.Contains(page, want) {
@@ -67,6 +69,9 @@ func TestItems_GroupVariantsBySKUFamilyAcrossProducts(t *testing.T) {
 	}
 	if !strings.Contains(page, "all Shopify locations") {
 		t.Errorf("stock scope not stated")
+	}
+	if strings.Contains(page, "item-gross-margin") {
+		t.Errorf("gross margin shown without a sales source")
 	}
 	_, page = get(t, viewer, "/items/PEG")
 	if strings.Contains(page, "item-value") || strings.Contains(page, "variant-cost") {
@@ -165,6 +170,13 @@ func TestItems_SalesFromTheIngestor(t *testing.T) {
 		`data-rollup="social">Social (organic and paid): 2 (50%)`,
 		`data-testid="variant-sold">2<`, `data-testid="variant-net">160.00<`,
 		`data-testid="sales-retired"`, `<code>PEG-UB-CF</code></td><td>1</td>`,
+		// Unit cost: only PEG-UB-BK has one (Shopify's, 31.25).
+		`data-testid="item-unit-cost">31.25 USD <span class="muted">(Shopify, unverified)`,
+		// 160.00 − 2 × 31.25 = 97.50 on costed net sales of 160.00 (60.9%);
+		// the silver and the retired CF unit have no cost and are left out.
+		`data-testid="item-gross-margin"><strong>97.50 USD</strong> (60.9%)`,
+		"net sales 160.00 − units sold × unit cost 62.50",
+		`data-testid="item-margin-uncosted">excludes 2 units sold without a unit cost`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("finance item page missing %q", want)
@@ -178,7 +190,7 @@ func TestItems_SalesFromTheIngestor(t *testing.T) {
 	if !strings.Contains(page, `data-testid="sales-units"><strong>4</strong>`) || !strings.Contains(page, `data-testid="variant-sold">`) {
 		t.Error("units not shown to catalog:read")
 	}
-	for _, hidden := range []string{"sales-net", "variant-net", "335.60", "160.00"} {
+	for _, hidden := range []string{"sales-net", "variant-net", "335.60", "160.00", "item-unit-cost", "item-gross-margin"} {
 		if strings.Contains(page, hidden) {
 			t.Errorf("net sales shown without finance:read: %q", hidden)
 		}

@@ -3,7 +3,7 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-29** (staging and production run `v20261228-c7eae8d74beb`; schema version 6. shop_ingestor is deployed and backfilled; the item Sales section (ADR 0011 step 4) is on branch `feat/item-sales`, not yet released.)
+**Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
 
 ## Review: colour quantities and default conversion (2026-12-29, `feat/review-colour-and-conversion`, ADR 0010 B16)
 - **Asked for**, on document 1's review: drop the quantity that follows the colour
@@ -20,7 +20,30 @@ every session that changes state. Public repo: no store data, no secrets.
 - **Tests:** row I19 (new), I2 updated; `TestBrowser_ResolveAndApproveInvoice` now
   expects the default. **`make verify` (2026-12-29): PASS.**
 
-## Item sales (2026-12-29, `feat/item-sales`, ADR 0011 step 4)
+## Item unit cost and gross margin (2026-12-29, `feat/item-gross-margin`, ADR 0011 J6)
+- **Asked for:** DevMoto's unit cost and the gross margin in dollars and percent, near the
+  stock value at cost.
+- **Built (finance only):**
+  - the unit cost range with its sources;
+  - gross margin on sales to date: net sales − units kept × the current unit cost, as $
+    and %. Units without a cost are left out and counted.
+- **Why PEG showed "missing":** checked against production with read-only SELECTs from a
+  temporary pod, deleted afterwards. PEG's costs are on document 1 (24 Dec), extracted as
+  an order confirmation, which can't be approved (ADR 0010). It is still unreviewed. The
+  only approved document is the wheelsets proforma (`alice20261108-1`). No PEG variant
+  has a Shopify cost. **Owner:** correct document 1's kind if it is an invoice or
+  proforma, then approve it.
+- **Tests:** row J4. **`make verify` (2026-12-29): PASS.**
+
+## Item sales (2026-12-29, #54, ADR 0011 step 4; in production 2026-12-29)
+- **Rollout (`v20261229-d2941f68915e`, `sha256:eef04608…`):**
+  - staging eks-prod-gitops#42: healthz/readyz 200, no warning or error logs, Keycloak
+    postdeploy all 22 checks passed;
+  - production #43: Flux Ready, web and extract on the image, live-smoke all ok, no
+    warning or error logs, tagged `promoted-v20261229-d2941f68915e`.
+- **Not checked by me:** the signed-in item page itself (OIDC). The owner checks
+  `/items/PEG`. Staging's database has no ingestor tables, so staging shows "no sales
+  source in this environment".
 - **Ingestor deployed (step 3):**
   - shop_ingestor#45: DB credentials from Secrets Manager, tenant registration,
     throttling, backfill until a clean full run, and the release job;
@@ -48,7 +71,6 @@ every session that changes state. Public repo: no store data, no secrets.
   columns in test databases. **`make verify` (2026-12-29): PASS.**
 - **Staging** has no ingestor tables, so it will show "no sales source in this
   environment".
-- **Next:** release, then promote to staging and production.
 
 ## Sales source: shop_ingestor work (2026-12-28, shop_docs ADR-0021)
 Option 1 from ADR 0011 (extend and deploy the ingestor). All merged; the ingestor is **not deployed**.

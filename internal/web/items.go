@@ -112,6 +112,13 @@ type itemVariant struct {
 	SalesReported bool
 	Sold          int
 	SoldNet       string
+
+	// Exact values for the gross margin (finance only): the unit cost the
+	// precedence chose, and net sales to date in the item's sales currency.
+	unitCost   *big.Rat
+	soldNetRat *big.Rat
+	soldNetCur string
+	soldNetMix bool
 }
 
 // itemTotals sums an item's variants.
@@ -126,9 +133,14 @@ type itemTotals struct {
 	Value, ValueCur string
 	Uncosted        int
 	MixedCurrency   bool
-	MinPrice        string
-	MaxPrice        string
-	PriceCur        string
+	// Unit cost range over the variants that have one (finance only).
+	MinCost, MaxCost, CostCur string
+	CostSources               []string // e.g. "approved", "Shopify, unverified"
+	// Gross margin on sales to date (finance only): see grossMargin.
+	Margin   *grossMargin
+	MinPrice string
+	MaxPrice string
+	PriceCur string
 }
 
 type itemGroup struct {
@@ -236,6 +248,10 @@ func (s *Server) costItems(r *http.Request, g *itemGroup) error {
 		if u.Source == economics.SourceApproved && m.Status == economics.OK {
 			v.MarginLabel += " — before freight and duty"
 		}
+		if c, err := economics.Decimal(u.Value); u.Value != "" && err == nil {
+			v.unitCost = c
+			costRange(&g.Totals, c, u.Currency, v.CostStatus)
+		}
 		if !v.Stock.OnHandReported || v.Stock.OnHand <= 0 {
 			continue
 		}
@@ -308,5 +324,38 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 		s.internal(w, r, sess, err)
 		return
 	}
+	if fin && sv.Available {
+		g.Totals.Margin = marginFor(g, sv.Currency, sv.RetiredUnits)
+	}
 	s.render(w, r, sess, http.StatusOK, "items_detail", map[string]any{"Item": g, "Finance": fin, "Scope": scope, "Sales": sv})
+}
+
+// costRange widens the item's unit cost range (one currency: the first
+// seen; a cost in another currency marks MixedCurrency) and notes each
+// cost source once.
+func costRange(t *itemTotals, c *big.Rat, cur, source string) {
+	if t.CostCur == "" {
+		t.CostCur = cur
+	}
+	if cur != t.CostCur {
+		t.MixedCurrency = true
+		return
+	}
+	f := economics.Format(c, 2)
+	if lo, err := economics.Decimal(t.MinCost); t.MinCost == "" || (err == nil && c.Cmp(lo) < 0) {
+		t.MinCost = f
+	}
+	if hi, err := economics.Decimal(t.MaxCost); t.MaxCost == "" || (err == nil && c.Cmp(hi) > 0) {
+		t.MaxCost = f
+	}
+	label := "Shopify, unverified"
+	if source == economics.SourceApproved {
+		label = "approved"
+	}
+	for _, s := range t.CostSources {
+		if s == label {
+			return
+		}
+	}
+	t.CostSources = append(t.CostSources, label)
 }
