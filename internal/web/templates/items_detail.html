@@ -12,10 +12,15 @@
   <dt>Available to sell</dt><dd data-testid="item-available">{{if .Totals.AvailableReported}}{{.Totals.Available}}{{else}}<span class="muted">no data</span>{{end}}</dd>
   {{if .Totals.Stale}}<dt>Not re-confirmed</dt><dd><span class="badge warn">{{.Totals.Stale}} location level{{if ne .Totals.Stale 1}}s{{end}} missing from the last sync — not counted</span></dd>{{end}}
   <dt>Price</dt><dd data-testid="item-price">{{if .Totals.MinPrice}}{{.Totals.MinPrice}}{{if ne .Totals.MinPrice .Totals.MaxPrice}}–{{.Totals.MaxPrice}}{{end}} {{.Totals.PriceCur}}{{else}}—{{end}}</dd>
+  {{if $fin}}<dt>Unit cost</dt><dd data-testid="item-unit-cost">{{if .Totals.MinCost}}{{.Totals.MinCost}}{{if ne .Totals.MinCost .Totals.MaxCost}}–{{.Totals.MaxCost}}{{end}} {{.Totals.CostCur}} <span class="muted">({{join .Totals.CostSources ", "}})</span>{{else}}<span class="badge warn">no unit cost</span> <span class="muted">no approved invoice cost and none in Shopify</span>{{end}}</dd>{{end}}
   {{if $fin}}<dt>Stock value at cost</dt><dd data-testid="item-value">{{if .Totals.Value}}{{.Totals.Value}} {{.Totals.ValueCur}}{{else}}—{{end}}
     {{if .Totals.Uncosted}}<span class="badge warn">excludes {{.Totals.Uncosted}} variant{{if ne .Totals.Uncosted 1}}s{{end}} with stock and no cost</span>{{end}}
     {{if .Totals.MixedCurrency}}<span class="badge warn">costs in more than one currency — only {{.Totals.ValueCur}} summed</span>{{end}}
     <span class="muted">on hand × unit cost; purchase costs exclude freight and duty</span></dd>{{end}}
+  {{if $fin}}{{if $sales.Available}}<dt>Gross margin on sales to date</dt><dd data-testid="item-gross-margin">{{with .Totals.Margin}}{{if .Costed}}<strong>{{.Amount}} {{.Currency}}</strong>{{if .Percent}} ({{.Percent}}%){{end}}
+    <span class="muted">net sales {{.Net}} − units sold × unit cost {{.Cost}}; current unit cost, before freight and duty</span>{{end}}
+    {{if .Uncosted}}<span class="badge warn" data-testid="item-margin-uncosted">excludes {{.Uncosted}} unit{{if ne .Uncosted 1}}s{{end}} sold without a unit cost</span>{{end}}
+    {{if .Mixed}}<span class="badge warn">a cost or sale in another currency is left out</span>{{end}}{{else}}<span class="muted">no sales yet</span>{{end}}</dd>{{end}}{{end}}
 </dl>
 
 <h2>Variations</h2>

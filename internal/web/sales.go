@@ -34,6 +34,8 @@ type salesView struct {
 	Channels   []salesChannel
 	Rollups    []salesChannel // search, organic, paid (CPC), social: overlapping views of Channels
 	Retired    []salesSKU     // sold under variants the catalog no longer has
+	// RetiredUnits totals Retired's units.
+	RetiredUnits int
 }
 
 type salesMonth struct {
@@ -133,6 +135,7 @@ func (s *Server) itemSales(r *http.Request, g *itemGroup) (*salesView, error) {
 		gv.SalesReported = true
 		if ok {
 			gv.Sold, gv.SoldNet = t.Units, money(t.Net)
+			gv.soldNetRat, gv.soldNetCur, gv.soldNetMix = t.Net, it.Currency, t.Mixed
 		} else {
 			gv.SoldNet = money(nil)
 		}
@@ -163,6 +166,7 @@ func (s *Server) itemSales(r *http.Request, g *itemGroup) (*salesView, error) {
 		addRetired(sku, t)
 	}
 	for k, r := range retired {
+		v.RetiredUnits += r.Units
 		r.Net = money(nets[k])
 		v.Retired = append(v.Retired, *r)
 	}
