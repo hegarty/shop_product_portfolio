@@ -394,7 +394,7 @@ func Schema() map[string]any {
 				"required":   []any{"kind", "label_as_printed", "amount"},
 				"properties": map[string]any{"kind": enum(ChargeKinds), "label_as_printed": ref, "amount": ref}}},
 			"notes": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-				"description": "Anomalies noticed, stated plainly, e.g. a SKU whose colour code disagrees with the colour column"},
+				"description": "Anomalies noticed, stated plainly, e.g. a SKU whose color code disagrees with the color column"},
 		},
 	}
 }

@@ -185,7 +185,7 @@ func TestLineForm_EntersInheritsAndOverwritesValues(t *testing.T) {
 		t.Fatal("the form still lists suggestions")
 	}
 	l3 := lineHTML(page, 3)
-	if !strings.Contains(l3, `data-field="color">Colour <span class="badge warn" data-testid="missing">not printed`) {
+	if !strings.Contains(l3, `data-field="color">Color <span class="badge warn" data-testid="missing">not printed`) {
 		t.Fatalf("line 4: missing colour not flagged:\n%s", l3)
 	}
 

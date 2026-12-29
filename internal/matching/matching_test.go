@@ -37,8 +37,8 @@ func TestLadder_RungsConflictsAndAmbiguity(t *testing.T) {
 	}{
 		{"exact SKU", 0, matching.Line{SKU: " peg-ub-bk ", Color: "black"}, "peg-bk", matching.MethodSKU, ""},
 		{"historical SKU", 0, matching.Line{SKU: "PEG-OLD-BK"}, "peg-bk", matching.MethodSKU, ""},
-		{"SKU contradicted by colour", 0, matching.Line{SKU: "PEG-UB-SV", Color: "Black"}, "", "", "printed colour"},
-		{"SKU colour code contradicted", 0, matching.Line{SKU: "BRK-UB-LVR-BK", Color: "silver"}, "", "", "printed colour"},
+		{"SKU contradicted by colour", 0, matching.Line{SKU: "PEG-UB-SV", Color: "Black"}, "", "", "printed color"},
+		{"SKU colour code contradicted", 0, matching.Line{SKU: "BRK-UB-LVR-BK", Color: "silver"}, "", "", "printed color"},
 		{"SKU of a removed item", 0, matching.Line{SKU: "OLD-1"}, "", "", "removed"},
 		{"SKU reused by two items", 0, matching.Line{SKU: "DUP-1"}, "", "", "2 items"},
 		{"mapping", 1, matching.Line{PartNo: "P-9", Color: "BLK"}, "peg-bk", matching.MethodMapping, ""},

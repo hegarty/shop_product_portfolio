@@ -76,7 +76,7 @@ type lineField struct {
 // formFields are the line values the form shows as inputs; the rest stay
 // under "all fields" (and the correction form).
 var formFields = []struct{ Name, Label string }{
-	{"supplier_part_no", "Supplier part no."}, {"description", "Description"}, {"color", "Colour"},
+	{"supplier_part_no", "Supplier part no."}, {"description", "Description"}, {"color", "Color"},
 	{"quantity", "Quantity"}, {"unit_of_measure", "Unit"}, {"unit_price", "Unit price"}, {"line_total", "Line total"},
 }
 

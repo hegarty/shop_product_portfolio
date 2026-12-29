@@ -174,7 +174,7 @@ func TestApprove_BlocksUntilResolvedAndOnConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, _ = st.Review(ctx, doc)
-	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "conflict: line 1: printed colour") {
+	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "conflict: line 1: printed color") {
 		t.Errorf("colour conflict not blocking:\n%s", b)
 	}
 	// Matching it to the black peg conflicts with the printed SKU instead.
