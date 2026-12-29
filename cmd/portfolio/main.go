@@ -22,6 +22,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/runtime"
+	"github.com/hegarty/shop_product_portfolio/internal/sales"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 	"github.com/hegarty/shop_product_portfolio/internal/web"
 )
@@ -96,6 +97,8 @@ func run() error {
 		Names:        &operators.Directory{Pool: pool, Tenant: cfg.Tenant, Log: log},
 		Reservations: &reservations.Store{Pool: pool, Tenant: cfg.Tenant, Now: time.Now},
 		Suppliers:    &suppliers.Store{Pool: pool, Tenant: cfg.Tenant, Now: time.Now},
+		// shop_ingestor's orders, read-only (ADR 0011 step 4).
+		Sales: &sales.Reader{Pool: pool, Tenant: cfg.Tenant},
 		// A sync every SYNC_INTERVAL_MINUTES; flag data stale after missing three.
 		StaleAfter:   time.Duration(cfg.SyncIntervalMinutes*3) * time.Minute,
 		AllowedHosts: cfg.AllowedHosts,

@@ -108,6 +108,10 @@ type itemVariant struct {
 	CostStatus  string
 	CostLabel   string
 	MarginLabel string
+	// Sales to date (ADR 0011 step 4): units kept and, for finance, net sales.
+	SalesReported bool
+	Sold          int
+	SoldNet       string
 }
 
 // itemTotals sums an item's variants.
@@ -299,5 +303,10 @@ func (s *Server) itemPage(w http.ResponseWriter, r *http.Request, sess *auth.Ses
 			return
 		}
 	}
-	s.render(w, r, sess, http.StatusOK, "items_detail", map[string]any{"Item": g, "Finance": fin, "Scope": scope})
+	sv, err := s.itemSales(r, g)
+	if err != nil {
+		s.internal(w, r, sess, err)
+		return
+	}
+	s.render(w, r, sess, http.StatusOK, "items_detail", map[string]any{"Item": g, "Finance": fin, "Scope": scope, "Sales": sv})
 }

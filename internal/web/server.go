@@ -29,6 +29,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/oidcauth"
 	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
+	"github.com/hegarty/shop_product_portfolio/internal/sales"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 )
 
@@ -69,6 +70,9 @@ type Server struct {
 	// Costs resolves, approves and reads costs (ADR 0010); set with
 	// FinanceEnabled.
 	Costs *costs.Store
+	// Sales reads shop_ingestor's order tables for the item pages (ADR 0011
+	// step 4), read-only; nil shows no sales source.
+	Sales *sales.Reader
 
 	pages map[string]*template.Template
 }
