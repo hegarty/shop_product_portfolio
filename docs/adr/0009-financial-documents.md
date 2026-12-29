@@ -73,7 +73,7 @@ and `document_extractions`, plus audit rows as `system:extract-worker`.
 - The merged output is decoded strictly in Go. Unknown or missing fields and
   out-of-range enums are rejected. With no constrained decoding on the model side, this
   is the only shape guarantee.
-- Drafts store `model_id`, `prompt_version` (`prompt-v3` since 2026-12-28: revision is only a printed revision marker, never the invoice number again), `schema_version`, and token
+- Drafts store `model_id`, `prompt_version` (`prompt-v4` since 2026-12-29: color is the color name alone; `prompt-v3` since 2026-12-28: revision is only a printed revision marker, never the invoice number again), `schema_version`, and token
   counts summed across the section calls.
 - Bank and payment details are not in the schema.
 
@@ -267,3 +267,23 @@ to try other models, for example Claude Fable, without changing the default firs
     the default. The extraction records the model that answered, as before.
 - **Each extra model must also be allowed** by the management-account invoker role
   (landingzone `bedrock-extraction-invoker`). The owner applies that change.
+
+## Amendment 2026-12-29: color is the color name alone (`prompt-v4`)
+Owner request, from document 1's review, where colors came out as "Black 80" and
+"Black (black pedal)".
+- **Prompt `prompt-v4`.** `color` is the color name alone, in title case ("Black").
+  - This is the one exception to "copy exactly": when the color cell also holds a
+    quantity, a description or a repeat, only the color is recorded. Presence is
+    `explicit` and the whole cell is kept as the evidence.
+  - With no color cell, a color named plainly by the description or SKU is recorded with
+    presence `inferred`.
+  - When the color is unclear, it is left missing with a note.
+- **Deterministic tidy at read time** (`extraction.TidyColours`), so drafts already
+  extracted are read the same way:
+  - a trailing number equal to the line's quantity is removed;
+  - then a bracketed note that repeats the color is dropped ("Black (black pedal)" is
+    "Black"; "Black (matte)" stays).
+
+  The printed value is shown next to the field, and a reviewer's correction is never
+  changed.
+- **The review shows "Color"** (US spelling), as do the conflict messages.

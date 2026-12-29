@@ -285,7 +285,7 @@ func (ix *Index) Conflicts(itemID string, l Line) []string {
 	}
 	if lc := ColorCode(l.Color); lc != "" {
 		if ic := itemColors(it); len(ic) > 0 && !slices.Contains(ic, lc) {
-			out = append(out, fmt.Sprintf("printed colour %q does not match the item (%s)", l.Color, strings.Join(ic, ", ")))
+			out = append(out, fmt.Sprintf("printed color %q does not match the item (%s)", l.Color, strings.Join(ic, ", ")))
 		}
 	}
 	return out

@@ -5,6 +5,19 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
 
+## Color name alone (2026-12-29, `feat/color-name-only`, ADR 0009 amendment, `prompt-v4`)
+- **Asked for**, on document 1's review: show "Color", and read a color like "Black (black
+  pedal)" as "Black". The owner then re-extracts document 1.
+- **Built:**
+  - `prompt-v4`: color is the color name alone, in title case, with the printed cell as
+    the evidence; inferred from the description or SKU only when named plainly;
+    otherwise missing with a note;
+  - `TidyColours` also drops a bracketed note that repeats the color, after removing a
+    trailing quantity;
+  - "Color" (US spelling) on the review and in the conflict messages.
+- **Tests:** row I19 updated, `TestPrompt_ColorIsTheNameAlone`. **`make verify`
+  (2026-12-29): PASS.**
+
 ## Re-extract with a chosen model (2026-12-29, `feat/reextract-with-model`, ADR 0009 amendment)
 - **Why:** document 1 was extracted by Nova 2 Lite on 24 Dec, before Sonnet 5.6, and
   shows Nova's documented faults. Nothing could run it again. The owner wants to try

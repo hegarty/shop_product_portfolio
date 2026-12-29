@@ -11,10 +11,17 @@ import (
 // cell.
 var colourQty = regexp.MustCompile(`(?i)^(.*?\S)[\s,;:/x×-]*\b(\d+(?:\.0+)?)\s*(?:pcs?|pieces?|units?|sets?)?$`)
 
-// TidyColours removes the quantity from colour values that end with it
-// ("Black 80" on a line of 80 becomes "Black"). Only a trailing number equal
-// to the line's quantity is removed, so a colour that really contains a
-// number ("Grey 2" on a line of 10) is left alone. Fields the reviewer
+// colourNote is a color followed by a note in brackets, e.g. "Black (black
+// pedal)".
+var colourNote = regexp.MustCompile(`^(.*?\S)\s*[(\[]([^()\[\]]*)[)\]]$`)
+
+// TidyColours reads a color cell as the color alone: the quantity is
+// removed when the value ends with it ("Black 80" on a line of 80 becomes
+// "Black"), and a bracketed note that repeats the color is dropped ("Black
+// (black pedal)" becomes "Black"). Only a trailing number equal to the
+// line's quantity is removed, so a color that really contains a number
+// ("Grey 2" on a line of 10) is left alone, as is a note that adds
+// something ("Black (matte)"). Fields the reviewer
 // corrected (skip) are never touched. It returns the draft and, per path,
 // the value as printed.
 func TidyColours(d Draft, skip func(path string) bool) (Draft, map[string]string) {
@@ -27,20 +34,27 @@ func TidyColours(d Draft, skip func(path string) bool) (Draft, map[string]string
 		if c.Text == nil || (skip != nil && skip(path)) {
 			continue
 		}
-		m := colourQty.FindStringSubmatch(strings.TrimSpace(*c.Text))
-		if m == nil {
-			continue
+		name, changed := strings.TrimSpace(*c.Text), false
+		if m := colourQty.FindStringSubmatch(name); m != nil {
+			n, ok1 := ParseQuantity(m[2])
+			q, ok2 := ParseQuantity(l["quantity"].String())
+			if ok1 && ok2 && n.Cmp(q) == 0 {
+				name, changed = strings.TrimSpace(m[1]), true
+			}
 		}
-		n, ok1 := ParseQuantity(m[2])
-		q, ok2 := ParseQuantity(l["quantity"].String())
-		if !ok1 || !ok2 || n.Cmp(q) != 0 {
+		// "Black (black pedal)": a bracketed note that repeats the color
+		// is dropped (owner request 2026-12-29). A note that doesn't
+		// repeat it ("Black (matte)") is kept.
+		if m := colourNote.FindStringSubmatch(name); m != nil && strings.Contains(strings.ToLower(m[2]), strings.ToLower(m[1])) {
+			name, changed = strings.TrimSpace(m[1]), true
+		}
+		if !changed {
 			continue
 		}
 		cp := make(map[string]Value, len(l))
 		for k, v := range l {
 			cp[k] = v
 		}
-		name := strings.TrimSpace(m[1])
 		c.Text = &name
 		cp["color"] = c
 		lines[i] = cp
