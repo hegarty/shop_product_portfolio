@@ -3,9 +3,17 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-29** (staging and production run `v20261228-c7eae8d74beb`; schema version 6. shop_ingestor is deployed and backfilled; the item Sales section (ADR 0011 step 4) is on branch `feat/item-sales`, not yet released.)
+**Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
 
-## Item sales (2026-12-29, `feat/item-sales`, ADR 0011 step 4)
+## Item sales (2026-12-29, #54, ADR 0011 step 4; in production 2026-12-29)
+- **Rollout (`v20261229-d2941f68915e`, `sha256:eef04608…`):**
+  - staging eks-prod-gitops#42: healthz/readyz 200, no warning or error logs, Keycloak
+    postdeploy all 22 checks passed;
+  - production #43: Flux Ready, web and extract on the image, live-smoke all ok, no
+    warning or error logs, tagged `promoted-v20261229-d2941f68915e`.
+- **Not checked by me:** the signed-in item page itself (OIDC). The owner checks
+  `/items/PEG`. Staging's database has no ingestor tables, so staging shows "no sales
+  source in this environment".
 - **Ingestor deployed (step 3):**
   - shop_ingestor#45: DB credentials from Secrets Manager, tenant registration,
     throttling, backfill until a clean full run, and the release job;
@@ -33,7 +41,6 @@ every session that changes state. Public repo: no store data, no secrets.
   columns in test databases. **`make verify` (2026-12-29): PASS.**
 - **Staging** has no ingestor tables, so it will show "no sales source in this
   environment".
-- **Next:** release, then promote to staging and production.
 
 ## Sales source: shop_ingestor work (2026-12-28, shop_docs ADR-0021)
 Option 1 from ADR 0011 (extend and deploy the ingestor). All merged; the ingestor is **not deployed**.
