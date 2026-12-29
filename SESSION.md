@@ -5,6 +5,21 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
 
+## Review: colour quantities and default conversion (2026-12-29, `feat/review-colour-and-conversion`, ADR 0010 B16)
+- **Asked for**, on document 1's review: drop the quantity that follows the colour
+  ("Black 80"), and default units per purchase unit to 1 unless the invoice makes it clear
+  or it is entered.
+- **Built:**
+  - `extraction.TidyColours`: at read time, a trailing number equal to the line's quantity
+    is removed and the field is labelled "printed as …, quantity removed". It never
+    touches corrections.
+  - The conversion defaults to the last approved one for the supplier and item, else 1,
+    unless the line states a pack (pack quantity above 1, or a box/carton/case/pack/dozen…
+    unit). A stated pack blocks approval until it is entered, and the message names the
+    pack.
+- **Tests:** row I19 (new), I2 updated; `TestBrowser_ResolveAndApproveInvoice` now
+  expects the default. **`make verify` (2026-12-29): PASS.**
+
 ## Item unit cost and gross margin (2026-12-29, `feat/item-gross-margin`, ADR 0011 J6)
 - **Asked for:** DevMoto's unit cost and the gross margin in dollars and percent, near the
   stock value at cost.

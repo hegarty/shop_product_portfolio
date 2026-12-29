@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"regexp"
 	"slices"
 	"sort"
@@ -50,6 +51,33 @@ type LineChoice struct {
 	Den        int    `json:"conv_denominator,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	ChargeKind string `json:"charge_kind,omitempty"`
+	// ConvSource is set when the conversion was not entered: ConvInherited
+	// or ConvDefault. Never stored in the resolution.
+	ConvSource string `json:"-"`
+}
+
+// Where a conversion that was not entered comes from.
+const (
+	ConvInherited = "last approved for this supplier"
+	ConvDefault   = "default: 1 per purchase unit (change it if the invoice line is a pack, box or carton)"
+)
+
+// packUnits are units of measure that hold several inventory units, so a
+// conversion of 1 can't be assumed.
+var packUnits = map[string]bool{"box": true, "boxes": true, "carton": true, "cartons": true, "ctn": true, "ctns": true,
+	"case": true, "cases": true, "cs": true, "pack": true, "packs": true, "pk": true, "dozen": true, "doz": true, "dz": true,
+	"bag": true, "bags": true, "bundle": true, "bundles": true, "roll": true, "rolls": true, "lot": true}
+
+// PackStated reports whether the invoice line says one purchase unit holds
+// several inventory units: a pack quantity above 1, or a pack-type unit
+// of measure (box, carton, case, pack, dozen…). Then the conversion is
+// never defaulted to 1.
+func PackStated(l map[string]extraction.Value) bool {
+	if q, ok := extraction.ParseQuantity(l["pack_quantity"].String()); ok && q.Cmp(big.NewRat(1, 1)) > 0 {
+		return true
+	}
+	u := strings.ToLower(strings.Trim(strings.TrimSpace(l["unit_of_measure"].String()), "."))
+	return packUnits[u]
 }
 
 // Conversion of a matched line.
@@ -126,10 +154,13 @@ type InvoiceRef struct {
 
 // Review is everything the review screen and approval need for a document.
 type Review struct {
-	Document    documents.Document
-	Extraction  documents.Extraction
-	Draft       extraction.Draft // effective: extraction + corrections
-	Changed     map[string]bool
+	Document   documents.Document
+	Extraction documents.Extraction
+	Draft      extraction.Draft // effective: extraction + corrections, colours tidied
+	Changed    map[string]bool
+	// Tidied holds, per path, a colour as printed before its quantity was
+	// removed (extraction.TidyColours).
+	Tidied      map[string]string
 	Edits       []documents.Edit
 	Resolutions Resolutions
 	// Version identifies exactly what was reviewed (extraction, newest
@@ -220,6 +251,10 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 	if r.Draft, r.Changed, err = extraction.Apply(draft, cs); err != nil {
 		return nil, err
 	}
+	// Colour cells that carry the quantity ("Black 80" on a line of 80) are
+	// read without it; the printed value stays in Tidied (owner request
+	// 2026-12-29). A reviewer's correction is never tidied.
+	r.Draft, r.Tidied = extraction.TidyColours(r.Draft, func(p string) bool { return r.Changed[p] })
 	rows, err := q.Query(ctx, `SELECT id, target, value, created_by, created_at FROM document_resolutions
 		WHERE tenant_id=$1 AND extraction_id=$2 ORDER BY id`, s.Tenant, r.Extraction.ID)
 	if err != nil {
@@ -289,6 +324,22 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 				r.Resolutions.Lines[i] = c
 			}
 		}
+	}
+	// Units per purchase unit (owner decision 2026-12-29, ADR 0010
+	// amendment): a matched line with none uses the conversion last
+	// approved for this supplier and item, else 1, unless the invoice
+	// states a pack (then it must be entered). Not stored until approval
+	// records it; ConvSource says where it came from.
+	for i, c := range r.Resolutions.Lines {
+		if c.Disposition != Matched || c.Num != 0 || c.Den != 0 || i >= len(r.Draft.Lines) {
+			continue
+		}
+		if m, ok := r.index.ItemMapping(r.SupplierID, c.ItemID); ok && c.ItemID != "" && m.Numerator > 0 {
+			c.Num, c.Den, c.ConvSource = m.Numerator, m.Denominator, ConvInherited
+		} else if !PackStated(r.Draft.Lines[i]) {
+			c.Num, c.Den, c.ConvSource = 1, 1, ConvDefault
+		}
+		r.Resolutions.Lines[i] = c
 	}
 	r.Suggestions = make([]matching.Suggestion, len(r.Draft.Lines))
 	for i, l := range r.Draft.Lines {
@@ -450,7 +501,7 @@ func Evaluate(r *Review) []extraction.Check {
 			add("line", at+".quantity", "line %d: a matched line needs a quantity above zero", i+1)
 		}
 		if !c.Conversion().Valid() {
-			add("conversion", at, "line %d: enter the units per purchase unit (inventory units one invoice unit holds)", i+1)
+			add("conversion", at, "line %d: the invoice shows a pack (%s): enter the units per purchase unit (inventory units one invoice unit holds)", i+1, packText(l))
 		}
 		if c.ItemID == "" {
 			add("sku", at, "line %d: SKU %s is not in the Shopify catalog yet: create it in Shopify; the line links up after the next sync", i+1, c.SKU)
@@ -501,4 +552,19 @@ func Evaluate(r *Review) []extraction.Check {
 
 func rank(s extraction.Severity) int {
 	return map[extraction.Severity]int{extraction.Blocking: 0, extraction.Warning: 1, extraction.Info: 2, extraction.Passed: 3}[s]
+}
+
+// packText describes the pack an invoice line states.
+func packText(l map[string]extraction.Value) string {
+	var parts []string
+	if p := l["pack_quantity"].String(); p != "" {
+		parts = append(parts, "pack of "+p)
+	}
+	if u := l["unit_of_measure"].String(); u != "" {
+		parts = append(parts, "unit "+u)
+	}
+	if len(parts) == 0 {
+		return "no conversion found"
+	}
+	return strings.Join(parts, ", ")
 }

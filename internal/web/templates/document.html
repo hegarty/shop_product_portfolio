@@ -103,7 +103,7 @@
     <div class="line-grid when-excluded"><label>Why it is excluded <input name="reason{{$k}}" value="{{with .Resolved}}{{.Reason}}{{end}}" maxlength="500" {{if not $open}}disabled{{end}} data-testid="reason"></label></div>
     <div class="line-grid when-charge"><label>Kind of charge {{$ck := .ChargeKind}}<select name="charge{{$k}}" {{if not $open}}disabled{{end}} data-testid="charge-kind"><option value="">—</option>{{range $pg.ChargeKinds}}<option {{if eq . $ck}}selected{{end}}>{{.}}</option>{{end}}</select></label></div>
     <div class="line-grid">{{range .Fields}}
-      <label data-field="{{.Name}}">{{.Label}}{{if eq .Source ""}} <span class="badge warn" data-testid="missing">not printed</span>{{else if eq .Source "catalog"}} <span class="badge" data-testid="inherited">from catalog</span>{{else if eq .Source "corrected"}} <span title="corrected" data-testid="corrected">✎</span>{{end}}
+      <label data-field="{{.Name}}">{{.Label}}{{if eq .Source ""}} <span class="badge warn" data-testid="missing">not printed</span>{{else if eq .Source "catalog"}} <span class="badge" data-testid="inherited">from catalog</span>{{else if eq .Source "corrected"}} <span title="corrected" data-testid="corrected">✎</span>{{else if ne .Source "printed"}} <span class="badge" data-testid="tidied" title="{{.Source}}">{{.Source}}</span>{{end}}
         <input name="{{.Name}}{{$k}}" value="{{.Shown}}" maxlength="2000" {{if not $open}}disabled{{end}} data-testid="field-{{.Name}}">
         {{if $open}}<input type="hidden" name="shown_{{.Name}}{{$k}}" value="{{.Shown}}">{{end}}</label>{{end}}
     </div>

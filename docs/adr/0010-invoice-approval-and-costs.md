@@ -158,7 +158,8 @@ rung that produces a candidate preselects it, and the reviewer still confirms.
   - required on every matched line;
   - prefilled from the mapping when one exists;
   - otherwise empty, never defaulted to 1/1. The first time a (supplier, item) pair is
-    approved, the reviewer types it in (B12).
+    approved, the reviewer types it in (B12). **Superseded 2026-12-29 (owner decision
+    B16, amendment below):** it now defaults to 1 unless the invoice line states a pack.
 - **No SKU is created or renamed** by this workflow.
 
 ### Approval
@@ -364,3 +365,25 @@ which M4 adds as new columns.
 - **No new infrastructure:** no new bucket, IAM, model call or worker.
 - **The repo's CLAUDE.md** changes "exactly two operator write workflows" to "only
   the workflows enumerated in `AllowedOperatorWrites`, each added by an ADR".
+
+## Amendment 2026-12-29: conversion defaults to 1; quantities in colour cells (owner decision B16)
+From the first real order confirmation (42 product lines), at the owner's request:
+- **Units per purchase unit default to 1 (B16).** For a matched line with no conversion
+  entered:
+  1. the conversion last approved for this supplier and item, if any;
+  2. otherwise **1**, unless the invoice line states a pack: a pack quantity above 1, or
+     a pack-type unit of measure (box, carton, case, pack, dozen, bag, bundle, roll,
+     lot). A stated pack must still be entered, and approval is blocked until it is.
+
+  The form shows the default and where it came from. It isn't stored until the line is
+  saved or approved, and approval records it like an entered conversion. This replaces
+  B12's "never defaulted": most lines are one-to-one, and stating the exceptions keeps
+  the risk of a wrong default to lines that print no unit at all.
+- **Quantities in colour cells.** Supplier sheets often print the quantity after the
+  colour ("Black 80"). When a colour ends with a number equal to the line's quantity,
+  the review reads the colour without it and labels the field with the printed value.
+  - Deterministic, at read time; the stored extraction is unchanged.
+  - Never applied to a field the reviewer corrected, or to a number that isn't the
+    line's quantity ("Grey 2" on a line of 10 stays).
+  - Applies to documents already extracted, so colour checks against the item use the
+    real colour.
