@@ -5,6 +5,21 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
 
+## Item unit cost and gross margin (2026-12-29, `feat/item-gross-margin`, ADR 0011 J6)
+- **Asked for:** DevMoto's unit cost and the gross margin in dollars and percent, near the
+  stock value at cost.
+- **Built (finance only):**
+  - the unit cost range with its sources;
+  - gross margin on sales to date: net sales − units kept × the current unit cost, as $
+    and %. Units without a cost are left out and counted.
+- **Why PEG showed "missing":** checked against production with read-only SELECTs from a
+  temporary pod, deleted afterwards. PEG's costs are on document 1 (24 Dec), extracted as
+  an order confirmation, which can't be approved (ADR 0010). It is still unreviewed. The
+  only approved document is the wheelsets proforma (`alice20261108-1`). No PEG variant
+  has a Shopify cost. **Owner:** correct document 1's kind if it is an invoice or
+  proforma, then approve it.
+- **Tests:** row J4. **`make verify` (2026-12-29): PASS.**
+
 ## Item sales (2026-12-29, #54, ADR 0011 step 4; in production 2026-12-29)
 - **Rollout (`v20261229-d2941f68915e`, `sha256:eef04608…`):**
   - staging eks-prod-gitops#42: healthz/readyz 200, no warning or error logs, Keycloak

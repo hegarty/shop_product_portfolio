@@ -189,6 +189,24 @@ orders updated in the last 24 hours.
 - **Unchanged.** Still GET routes under `catalog:read`; `AllowedOperatorWrites` is
   unchanged. Nothing is stored here.
 
+### Amendment 2026-12-29: unit cost and gross margin on sales to date (owner decision J6)
+The item summary, next to the stock value at cost, shows for `finance:read`:
+- **Unit cost:** the range over the item's variants that have one, using the ADR 0010
+  precedence (latest approved purchase cost, else Shopify's, unverified), with the sources
+  named. When no variant has a cost: "no unit cost".
+- **Gross margin on sales to date (J6):** net sales minus units kept × each variant's unit
+  cost, in dollars and as a percentage of the net sales it covers.
+  - Uses the **current** unit cost, not the cost at the time of each sale, and is before
+    freight and duty.
+  - Left out and counted, never costed at zero: units sold with no unit cost, under
+    variants no longer active, or in another currency. The page names how many.
+  - No row without a sales source.
+
+Why PEG showed no cost (2026-12-29): its costs are on the first uploaded document (24
+December). It was extracted as an **order confirmation**, which ADR 0010 never approves,
+and it was neither corrected nor approved. The only approved document is the wheelsets
+proforma. Shopify has no cost for the PEG variants either.
+
 ## Consequences
 - An item page exists today for every guideline-built SKU family. Coverage depends on how
   many live SKUs follow the guideline. `/items` shows the count ("N of M active variants
