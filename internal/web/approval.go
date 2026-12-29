@@ -92,7 +92,7 @@ type lineView struct {
 	Pending     bool   // resolved to a SKU the catalog does not have yet
 	ItemRef     string // the matched item (review)
 	ItemLabel   string
-	Conv        string // resolved, else inherited from the supplier's mapping; never defaulted
+	Conv        string // resolved, else inherited from the supplier's mapping, else 1 unless the invoice states a pack
 	ConvSource  string
 	Disposition string // resolved, else "matched"
 	ChargeKind  string
@@ -133,7 +133,7 @@ func (s *Server) reviewView(rv *costs.Review) []lineView {
 			if c.Disposition == costs.Matched {
 				itemID, v.SKU = c.ItemID, c.SKU
 				if c.Conversion().Valid() {
-					v.Conv = c.Conversion().String()
+					v.Conv, v.ConvSource = c.Conversion().String(), c.ConvSource
 				}
 				v.Pending = c.ItemID == ""
 				v.Conflicts = nil
@@ -170,12 +170,18 @@ func (s *Server) reviewView(rv *costs.Review) []lineView {
 		} else if v.Pending {
 			v.ItemRef = v.SKU
 		}
+		if v.Conv == "" && v.Disposition == costs.Matched && !costs.PackStated(l) {
+			v.Conv, v.ConvSource = "1", costs.ConvDefault
+		}
 		for _, f := range formFields {
 			lf := lineField{Name: f.Name, Label: f.Label}
 			if val := l[f.Name]; val.Presence != "missing" {
 				lf.Shown, lf.Source = val.String(), "printed"
-				if rv.Changed[fmt.Sprintf("lines[%d].%s", i, f.Name)] {
+				path := fmt.Sprintf("lines[%d].%s", i, f.Name)
+				if rv.Changed[path] {
 					lf.Source = "corrected"
+				} else if was, ok := rv.Tidied[path]; ok {
+					lf.Source = "printed as “" + was + "”, quantity removed"
 				}
 			} else if haveItem {
 				switch f.Name {

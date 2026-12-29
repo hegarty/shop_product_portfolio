@@ -5,6 +5,21 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-29** (staging and production run `v20261228-c7eae8d74beb`; schema version 6. shop_ingestor is deployed and backfilled; the item Sales section (ADR 0011 step 4) is on branch `feat/item-sales`, not yet released.)
 
+## Review: colour quantities and default conversion (2026-12-29, `feat/review-colour-and-conversion`, ADR 0010 B16)
+- **Asked for**, on document 1's review: drop the quantity that follows the colour
+  ("Black 80"), and default units per purchase unit to 1 unless the invoice makes it clear
+  or it is entered.
+- **Built:**
+  - `extraction.TidyColours`: at read time, a trailing number equal to the line's quantity
+    is removed and the field is labelled "printed as …, quantity removed". It never
+    touches corrections.
+  - The conversion defaults to the last approved one for the supplier and item, else 1,
+    unless the line states a pack (pack quantity above 1, or a box/carton/case/pack/dozen…
+    unit). A stated pack blocks approval until it is entered, and the message names the
+    pack.
+- **Tests:** row I19 (new), I2 updated; `TestBrowser_ResolveAndApproveInvoice` now
+  expects the default. **`make verify` (2026-12-29): PASS.**
+
 ## Item sales (2026-12-29, `feat/item-sales`, ADR 0011 step 4)
 - **Ingestor deployed (step 3):**
   - shop_ingestor#45: DB credentials from Secrets Manager, tenant registration,

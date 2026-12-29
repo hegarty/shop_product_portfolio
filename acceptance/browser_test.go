@@ -584,7 +584,9 @@ func TestBrowser_ResolveAndApproveInvoice(t *testing.T) {
 		return fmt.Sprintf(`[data-testid=line][data-line="%d"] [data-testid=%s]`, i, sel)
 	}
 	// No suggestion lists: each line asks for what is missing. Printed SKUs
-	// prefill the SKU input; the conversion is never defaulted.
+	// prefill the SKU input; the conversion defaults to 1 where the line
+	// states no pack (owner decision 2026-12-29), and stays empty for the
+	// keychain's "packs".
 	if rv.has(`[data-testid=candidate]`) {
 		t.Fatal("suggestions are still listed")
 	}
@@ -592,10 +594,12 @@ func TestBrowser_ResolveAndApproveInvoice(t *testing.T) {
 		if v := rv.pg().MustElement(line(i, "sku")).MustProperty("value").String(); v != sku {
 			t.Fatalf("line %d: SKU prefilled %q, want %q", i+1, v, sku)
 		}
-		if v := rv.pg().MustElement(line(i, "conv")).MustProperty("value").String(); v != "" {
-			t.Fatalf("line %d: conversion defaulted to %q", i+1, v)
+		if v := rv.pg().MustElement(line(i, "conv")).MustProperty("value").String(); v != "1" {
+			t.Fatalf("line %d: conversion %q, want the default 1", i+1, v)
 		}
-		rv.fill(line(i, "conv"), "1")
+	}
+	if v := rv.pg().MustElement(line(2, "conv")).MustProperty("value").String(); v != "" {
+		t.Fatalf("line 3 (packs): conversion defaulted to %q", v)
 	}
 	// The keychain line prints no SKU: the input is empty and flagged.
 	if v := rv.pg().MustElement(line(2, "sku")).MustProperty("value").String(); v != "" {

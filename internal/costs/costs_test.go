@@ -188,15 +188,19 @@ func TestApprove_BlocksUntilResolvedAndOnConflicts(t *testing.T) {
 	if _, _, err := approve(st, r, "b2"); !isBlocked(err) {
 		t.Fatalf("approve with conflict: %v", err)
 	}
-	// A conversion is never defaulted: a line saved without one blocks
-	// approval; an invalid one is refused at resolve.
+	// A line saved without a conversion, whose invoice line states no pack,
+	// takes the default of 1 (owner decision 2026-12-29); an invalid one is
+	// refused at resolve.
 	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
 		Lines: map[int]costs.LineChoice{1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket}}}); err != nil {
 		t.Fatalf("save without conversion: %v", err)
 	}
 	r, _ = st.Review(ctx, doc)
-	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "line 2: enter the units per purchase unit") {
-		t.Errorf("missing conversion not blocking:\n%s", b)
+	if c := r.Resolutions.Lines[1]; c.Num != 1 || c.Den != 1 || c.ConvSource != costs.ConvDefault {
+		t.Errorf("conversion not defaulted to 1: %+v", c)
+	}
+	if b := strings.Join(blocking(r.Checks), "\n"); strings.Contains(b, "line 2:") && strings.Contains(b, "units per purchase unit") {
+		t.Errorf("defaulted conversion still blocking:\n%s", b)
 	}
 	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
 		Lines: map[int]costs.LineChoice{1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket, Num: 0, Den: 2}}}); !errors.Is(err, costs.ErrInvalid) {
@@ -619,5 +623,70 @@ func TestResolve_UnknownSKUHoldsApprovalUntilTheSyncBringsItIn(t *testing.T) {
 	}
 	if _, _, err := approve(st, r, "p2"); err != nil {
 		t.Fatalf("approve after the sync: %v", err)
+	}
+}
+
+// TestConversion_DefaultsToOneUnlessThePackIsStated (owner decision
+// 2026-12-29): a matched line without a conversion uses 1, unless its
+// invoice line states a pack (here "packs"), which must be entered;
+// approval records the defaulted 1. A colour cell carrying the quantity
+// ("Black 40" on a line of 40) is read as "Black", so it matches the item.
+func TestConversion_DefaultsToOneUnlessThePackIsStated(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	f := extractiontest.ApprovableInvoice("INV-900")
+	f.Draft.Lines[0]["color"] = extractiontest.V("Black 40")
+	doc := e.Extracted(f, "invoice")
+	r, err := st.Review(ctx, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Draft.Lines[0]["color"].String(); got != "Black" || r.Tidied["lines[0].color"] != "Black 40" {
+		t.Errorf("colour not tidied: %q %v", got, r.Tidied)
+	}
+	supplier := costs.SupplierChoice{CreateName: "Example Alloy Parts"}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Supplier: &supplier,
+		Lines: map[int]costs.LineChoice{
+			0: {Disposition: costs.Matched, ItemID: fixtures.ItemPegBlack},
+			1: {Disposition: costs.Matched, ItemID: fixtures.ItemBracket},
+			2: {Disposition: costs.Matched, ItemID: fixtures.ItemKeychn},
+			3: {Disposition: costs.Excluded, Reason: "sample, not stocked"},
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	b := strings.Join(blocking(r.Checks), "\n")
+	if !strings.Contains(b, "line 3: the invoice shows a pack (unit packs)") {
+		t.Errorf("a stated pack should need its conversion:\n%s", b)
+	}
+	if strings.Contains(b, "line 1:") || strings.Contains(b, "line 2:") {
+		t.Errorf("lines without a pack should default to 1:\n%s", b)
+	}
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{2: {Disposition: costs.Matched, ItemID: fixtures.ItemKeychn, Num: 10, Den: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if b := blocking(r.Checks); len(b) > 0 {
+		t.Fatalf("unexpected blocking checks: %v", b)
+	}
+	if _, _, err := approve(st, r, "conv1"); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := st.Latest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same costs as with conversions entered by hand: 1, 1 and 10.
+	for item, unit := range map[string]string{fixtures.ItemPegBlack: "8.690000", fixtures.ItemBracket: "5.000000", fixtures.ItemKeychn: "1.000000"} {
+		if got := latest[item].UnitCost; got != unit {
+			t.Errorf("%s: unit cost %s, want %s", item, got, unit)
+		}
+	}
+	var n int
+	if err := e.Pool.QueryRow(ctx, `SELECT count(*) FROM invoice_lines WHERE disposition='matched' AND conv_numerator=1 AND conv_denominator=1`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("defaulted conversions recorded: %d, %v", n, err)
 	}
 }
