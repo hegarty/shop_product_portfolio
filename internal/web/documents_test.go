@@ -223,3 +223,38 @@ func TestForms_BodiesBounded(t *testing.T) {
 		t.Errorf("suppliers = %d", n)
 	}
 }
+
+// TestDocuments_ReextractFormAndModelList (ADR 0009 amendment 2026-12-29):
+// an extracted, unapproved document offers re-extraction with the
+// configured models, the default first; a model outside the list is
+// refused; a valid request queues the document with that model.
+func TestDocuments_ReextractFormAndModelList(t *testing.T) {
+	e := harness.New(t)
+	app := e.StartApp()
+	rv := app.Login(t, harness.Reviewer)
+	fx := extractiontest.RoundedPricesDDP()
+	e.Model.Script(fx.Bytes, fx.Draft)
+	res := rv.Upload(t, "order.pdf", fx.Bytes, "invoice", "u1")
+	_ = res.Body.Close()
+	e.Drain()
+
+	_, page := get(t, rv, "/documents/1")
+	for _, want := range []string{`data-testid="reextract"`, `<option value="fake-model" selected>fake-model (default)</option>`, `<option value="other-model" >other-model</option>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("document page missing %q", want)
+		}
+	}
+	res = rv.Post(t, "/documents/1/reextract", url.Values{"model": {"anthropic.made-up"}})
+	if _ = body(t, res); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("a model outside the list: %d", res.StatusCode)
+	}
+	res = rv.Post(t, "/documents/1/reextract", url.Values{"model": {"other-model"}})
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("re-extract: %d", res.StatusCode)
+	}
+	_, page = get(t, rv, "/documents/1")
+	if !strings.Contains(page, `data-testid="job-model">re-extracting with other-model`) || strings.Contains(page, `data-testid="reextract"`) {
+		t.Errorf("queued state not shown, or re-extract still offered")
+	}
+}

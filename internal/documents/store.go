@@ -22,6 +22,7 @@ var (
 	ErrIdempotencyMismatch = errors.New("this form was already submitted with a different file; reload and try again")
 	ErrNotRetryable        = errors.New("only a failed extraction can be retried")
 	ErrNoExtraction        = errors.New("this document has no extraction to correct yet")
+	ErrNotReextractable    = errors.New("only a document that is not approved and not being extracted can be re-extracted")
 )
 
 // WorkerActor is the audit actor for the extraction worker.
@@ -41,6 +42,7 @@ type Document struct {
 	JobStatus        string // queued | running | succeeded | failed
 	JobAttempts      int
 	JobError         string
+	JobModel         string // the model a re-extraction asked for; "" = default
 	ExtractionCount  int
 }
 
@@ -186,14 +188,14 @@ func (s *Store) maxAttempts() int {
 }
 
 const selectDocument = `SELECT d.id, d.sha256, d.blob_key, d.size_bytes, d.media_type, d.original_filename, d.declared_type,
-	d.uploaded_by, d.uploaded_at, COALESCE(j.status,''), COALESCE(j.attempts,0), COALESCE(j.error_code,''),
+	d.uploaded_by, d.uploaded_at, COALESCE(j.status,''), COALESCE(j.attempts,0), COALESCE(j.error_code,''), COALESCE(j.model_id,''),
 	(SELECT count(*) FROM document_extractions x WHERE x.document_id = d.id)
 	FROM documents d LEFT JOIN document_jobs j ON j.document_id = d.id`
 
 func scanDocument(row pgx.Row) (Document, error) {
 	var d Document
 	err := row.Scan(&d.ID, &d.SHA256, &d.BlobKey, &d.SizeBytes, &d.MediaType, &d.OriginalFilename, &d.DeclaredType,
-		&d.UploadedBy, &d.UploadedAt, &d.JobStatus, &d.JobAttempts, &d.JobError, &d.ExtractionCount)
+		&d.UploadedBy, &d.UploadedAt, &d.JobStatus, &d.JobAttempts, &d.JobError, &d.JobModel, &d.ExtractionCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -257,11 +259,55 @@ func (s *Store) Retry(ctx context.Context, id int64, actor string) error {
 	return tx.Commit(ctx)
 }
 
+// Reextract queues a new extraction of a document with model (one of the
+// allowed models; the caller checks the list). The existing extractions,
+// their corrections and line decisions are kept and not carried over: the
+// review moves to the new draft once it is stored. Refused while the
+// document is queued or being extracted, and once it is approved (costs
+// are then changed by correction, ADR 0010).
+func (s *Store) Reextract(ctx context.Context, id int64, model, actor string) error {
+	if strings.TrimSpace(model) == "" {
+		return ErrInvalid
+	}
+	now := s.Now().UTC()
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM document_jobs WHERE tenant_id=$1 AND document_id=$2 FOR UPDATE`, s.Tenant, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	var approved bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM invoices WHERE tenant_id=$1 AND document_id=$2)`, s.Tenant, id).Scan(&approved); err != nil {
+		return err
+	}
+	if approved || (status != "succeeded" && status != "failed") {
+		return ErrNotReextractable
+	}
+	if _, err := tx.Exec(ctx, `UPDATE document_jobs SET status='queued', attempts=0, not_before=$3, lease_until=NULL, error_code=NULL,
+		model_id=$4, updated_at=$3 WHERE tenant_id=$1 AND document_id=$2`, s.Tenant, id, now, model); err != nil {
+		return err
+	}
+	if err := s.audit(ctx, tx, actor, "document.reextract", id, map[string]any{"model_id": model}, now); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // Job is a claimed extraction job.
 type Job struct {
 	ID       int64
 	Attempt  int // 1-based, this attempt
 	Document Document
+	// ModelID is the model a re-extraction asked for; "" means the
+	// worker's default.
+	ModelID string
 }
 
 // Claim leases the next ready job (FOR UPDATE SKIP LOCKED, so several
@@ -275,7 +321,7 @@ func (s *Store) Claim(ctx context.Context, lease time.Duration) (Job, bool, erro
 		WHERE id = (SELECT id FROM document_jobs
 			WHERE tenant_id=$3 AND ((status='queued' AND not_before <= $1) OR (status='running' AND lease_until < $1))
 			ORDER BY not_before, id FOR UPDATE SKIP LOCKED LIMIT 1)
-		RETURNING id, attempts, document_id`, now, now.Add(lease), s.Tenant).Scan(&j.ID, &j.Attempt, &docID)
+		RETURNING id, attempts, document_id, COALESCE(model_id, '')`, now, now.Add(lease), s.Tenant).Scan(&j.ID, &j.Attempt, &docID, &j.ModelID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, false, nil
 	}

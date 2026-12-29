@@ -70,6 +70,9 @@ type Server struct {
 	// Costs resolves, approves and reads costs (ADR 0010); set with
 	// FinanceEnabled.
 	Costs *costs.Store
+	// ExtractionModels are the models a document can be re-extracted with
+	// (EXTRACTION_MODELS), the default first; empty hides re-extraction.
+	ExtractionModels []string
 	// Sales reads shop_ingestor's order tables for the item pages (ADR 0011
 	// step 4), read-only; nil shows no sales source.
 	Sales *sales.Reader

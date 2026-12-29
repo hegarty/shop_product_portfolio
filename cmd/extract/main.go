@@ -57,7 +57,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	log.Info("extraction worker started", "model", cfg.ExtractionModel, "cross_account", cfg.ExtractionRoleARN != "", "bucket", cfg.DocumentsBucket, "version", version)
-	w := &extraction.Worker{Docs: docs, Model: model, Log: log}
+	// Re-extraction may ask for another configured model (ADR 0009
+	// amendment 2026-12-29); each is called with the same role.
+	others := map[string]extraction.Model{}
+	for _, id := range cfg.ExtractionModels[1:] {
+		if others[id], err = extraction.NewBedrock(ctx, cfg.AWSRegion, id, cfg.ExtractionRoleARN); err != nil {
+			return err
+		}
+	}
+	log.Info("extraction worker started", "model", cfg.ExtractionModel, "models", cfg.ExtractionModels, "cross_account", cfg.ExtractionRoleARN != "", "bucket", cfg.DocumentsBucket, "version", version)
+	w := &extraction.Worker{Docs: docs, Model: model, ModelID: cfg.ExtractionModel, Models: others, Log: log}
 	return w.Run(ctx, 10*time.Second)
 }

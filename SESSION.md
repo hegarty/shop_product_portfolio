@@ -5,6 +5,20 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
 
+## Re-extract with a chosen model (2026-12-29, `feat/reextract-with-model`, ADR 0009 amendment)
+- **Why:** document 1 was extracted by Nova 2 Lite on 24 Dec, before Sonnet 5.6, and
+  shows Nova's documented faults. Nothing could run it again. The owner wants to try
+  Claude Fable.
+- **Built:**
+  - `POST /documents/{id}/reextract`, for documents not approved and not in progress.
+    The old extractions are kept; corrections and line decisions are not carried over.
+    Audited.
+  - Model picker from `EXTRACTION_MODELS`, default first. The worker routes each job to
+    its model's Bedrock client and refuses others (`model_not_allowed`).
+  - Migration 0007: `document_jobs.model_id`.
+- **Tests:** row I20. **`make verify` (2026-12-29): PASS.**
+- **Owner:** each extra model needs the landingzone invoker role to allow it.
+
 ## Review: colour quantities and default conversion (2026-12-29, `feat/review-colour-and-conversion`, ADR 0010 B16)
 - **Asked for**, on document 1's review: drop the quantity that follows the colour
   ("Black 80"), and default units per purchase unit to 1 unless the invoice makes it clear

@@ -12,7 +12,7 @@
 {{if eq $step "overview"}}
 {{if .Duplicate}}<p class="notice" data-testid="duplicate">This file was already uploaded; this is the existing document.</p>{{end}}
 <dl class="grid">
-  <dt>Status</dt><dd><span class="badge" data-testid="document-status">{{.Doc.Status}}</span>{{if .Doc.JobError}} <span class="muted" data-testid="job-error">({{.Doc.JobError}}, attempt {{.Doc.JobAttempts}})</span>{{end}}</dd>
+  <dt>Status</dt><dd><span class="badge" data-testid="document-status">{{.Doc.Status}}</span>{{if .Doc.JobError}} <span class="muted" data-testid="job-error">({{.Doc.JobError}}, attempt {{.Doc.JobAttempts}})</span>{{end}}{{if and .Doc.JobModel (or (eq .Doc.JobStatus "queued") (eq .Doc.JobStatus "running"))}} <span class="muted" data-testid="job-model">re-extracting with {{.Doc.JobModel}}</span>{{end}}</dd>
   <dt>Declared type</dt><dd>{{.Doc.DeclaredType}}</dd>
   <dt>File</dt><dd><a href="/documents/{{.Doc.ID}}/file" data-testid="document-download">download original</a> <span class="muted">{{.Doc.MediaType}}, {{.Doc.SizeBytes}} bytes, SHA-256 <code>{{.Doc.SHA256}}</code></span></dd>
   <dt>Uploaded</dt><dd>{{when .Doc.UploadedAt}} by {{who .Doc.UploadedBy}}</dd>
@@ -24,6 +24,15 @@
   {{if $.Session.Operator.Can "document:upload"}}<form method="post" action="/documents/{{.Doc.ID}}/retry" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" data-testid="retry">Retry extraction</button></form>{{end}}
   {{if and $review (not .Extraction)}}<form method="post" action="/documents/{{.Doc.ID}}/manual" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" data-testid="manual">Enter manually</button></form>{{end}}
 </div>
+{{end}}
+{{if and .Models ($.Session.Operator.Can "document:upload") (or (eq .Doc.JobStatus "succeeded") (eq .Doc.JobStatus "failed")) (not (and .Review .Review.Invoice))}}
+<details class="card" data-testid="reextract">
+  <summary>Re-extract with another model</summary>
+  <p class="muted">Starts a new draft from the original file. The current draft{{if .Extraction}} (#{{.Extraction.ID}}{{if ne .Extraction.Source "manual"}}, {{.Extraction.ModelID}}{{end}}){{end}} is kept, but its corrections and line decisions are not carried over to the new one.</p>
+  <form method="post" action="/documents/{{.Doc.ID}}/reextract" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Model <select name="model" data-testid="reextract-model">{{range $i, $m := .Models}}<option value="{{$m}}" {{if eq $i 0}}selected{{end}}>{{$m}}{{if eq $i 0}} (default){{end}}</option>{{end}}</select></label>
+    <button type="submit" data-testid="reextract-submit">Re-extract</button></form>
+</details>
 {{end}}
 {{with .Review}}
 {{if $pg.Approved}}<p class="notice" data-testid="approved-notice">Approved into costs.</p>{{end}}

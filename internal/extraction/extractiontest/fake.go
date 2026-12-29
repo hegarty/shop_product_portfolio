@@ -37,6 +37,8 @@ func (f Fixture) SHA() string {
 // with a non-retryable "unscripted" failure, so a test never silently
 // passes on a missing script.
 type Fake struct {
+	// ID is the model ID reported in outputs ("fake-model" when empty).
+	ID      string
 	mu      sync.Mutex
 	scripts map[string][]any
 	calls   map[string]int
@@ -79,7 +81,11 @@ func (f *Fake) Extract(_ context.Context, in extraction.Input) (extraction.Outpu
 		return extraction.Output{}, &extraction.Failure{Code: "unscripted", Err: fmt.Errorf("no script for %s", k)}
 	}
 	r := q[min(n, len(q)-1)]
-	out := extraction.Output{ModelID: "fake-model", Platform: "fake", InputTokens: 1000, OutputTokens: 500}
+	id := f.ID
+	if id == "" {
+		id = "fake-model"
+	}
+	out := extraction.Output{ModelID: id, Platform: "fake", InputTokens: 1000, OutputTokens: 500}
 	switch v := r.(type) {
 	case extraction.Draft:
 		b, err := json.Marshal(v)
