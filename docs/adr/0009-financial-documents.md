@@ -237,3 +237,33 @@ the role there can only invoke the model.
 - Sonnet 5.6's Bedrock price has not been confirmed. Check the first month's bill.
 - One invoice is a sample of one. Keep reviewing drafts, and run the live test on
   documents from other suppliers.
+
+## Amendment 2026-12-29: re-extract a document, with a chosen model
+**Why.** Document 1 was extracted on 24 December by Nova 2 Lite, before the switch to
+Sonnet 5.6. It carries Nova's known faults: footer rows as lines, quantities in colour
+cells, "/" as a SKU. There was no way to run it again: Retry only re-queues a failed
+job, and uploading the same file returns the existing document. The owner also wants
+to try other models, for example Claude Fable, without changing the default first.
+
+**Decision.**
+- **Re-extract** (`POST /documents/{id}/reextract`, workflow `document-upload`,
+  permission `document:upload`).
+  - Allowed for a document that has no approved invoice and isn't queued or being
+    extracted. Rejected documents may be re-extracted.
+  - It re-queues the document's job with the chosen model. The new draft is stored as a
+    new extraction next to the old ones, which stay, and the review moves to it.
+  - Corrections and line decisions belong to an extraction, so they are not carried
+    over. The page says so.
+  - Audited as `document.reextract` with the model.
+  - Approved documents are changed by correction (ADR 0010), never by re-extraction.
+- **Model choice.**
+  - `EXTRACTION_MODELS` (comma-separated) lists the models besides `EXTRACTION_MODEL`,
+    the default. The web app offers only those, default first, and refuses anything
+    else.
+  - The worker keeps one Bedrock client per listed model, all with the same
+    `EXTRACTION_ROLE_ARN`. A job naming a model it doesn't have fails
+    `model_not_allowed`, without retry.
+  - `document_jobs.model_id` (migration 0007) records the requested model; NULL means
+    the default. The extraction records the model that answered, as before.
+- **Each extra model must also be allowed** by the management-account invoker role
+  (landingzone `bedrock-extraction-invoker`). The owner applies that change.

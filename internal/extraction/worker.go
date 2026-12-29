@@ -13,9 +13,14 @@ import (
 // extractions (documents.Store.Succeed/Fail); it holds no Shopify
 // credentials and cannot approve anything.
 type Worker struct {
-	Docs  *documents.Store
-	Model Model
-	Log   *slog.Logger
+	Docs *documents.Store
+	// Model is the default model; Models are the others a re-extraction
+	// may ask for, by model ID (ADR 0009 amendment 2026-12-29). A job
+	// naming a model in neither fails without retry.
+	Model   Model
+	ModelID string
+	Models  map[string]Model
+	Log     *slog.Logger
 	// Lease is how long a claimed job is held before another worker may
 	// take it over (a crashed worker's job is picked up again).
 	Lease time.Duration
@@ -50,8 +55,17 @@ func (w *Worker) RunOnce(ctx context.Context) (ran bool, err error) {
 	if err != nil {
 		return fail(&Failure{Code: "blob_read", Retryable: true, Err: err})
 	}
+	model := w.Model
+	if job.ModelID != "" && job.ModelID != w.ModelID {
+		m, ok := w.Models[job.ModelID]
+		if !ok {
+			return fail(&Failure{Code: "model_not_allowed", Retryable: false, Err: errors.New("model " + job.ModelID + " is not configured")})
+		}
+		model = m
+	}
+	log = log.With("requested_model", job.ModelID)
 	mctx, cancel := context.WithTimeout(ctx, timeout)
-	out, err := w.Model.Extract(mctx, Input{Bytes: b, MediaType: job.Document.MediaType})
+	out, err := model.Extract(mctx, Input{Bytes: b, MediaType: job.Document.MediaType})
 	cancel()
 	if err != nil {
 		var f *Failure

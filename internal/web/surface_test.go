@@ -40,6 +40,7 @@ var AllowedOperatorWrites = map[string]string{
 	"POST /suppliers/{id}/relationships": "supplier",
 	"POST /documents":                    "document-upload",
 	"POST /documents/{id}/retry":         "document-upload",
+	"POST /documents/{id}/reextract":     "document-upload",
 	"POST /documents/{id}/manual":        "document-review",
 	"POST /documents/{id}/corrections":   "document-review",
 	"POST /documents/{id}/supplier":      "document-resolution",

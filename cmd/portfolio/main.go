@@ -112,7 +112,8 @@ func run() error {
 		}
 		srv.Costs = &costs.Store{Pool: pool, Docs: srv.Documents, Tenant: cfg.Tenant, Now: time.Now}
 		srv.FinanceEnabled = true
-		log.Info("financial documents enabled", "bucket", cfg.DocumentsBucket)
+		srv.ExtractionModels = cfg.ExtractionModels
+		log.Info("financial documents enabled", "bucket", cfg.DocumentsBucket, "extraction_models", cfg.ExtractionModels)
 	}
 	h, err := srv.Handler()
 	if err != nil {

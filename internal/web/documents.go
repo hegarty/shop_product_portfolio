@@ -33,6 +33,7 @@ func (s *Server) documentRoutes() []Route {
 		{Method: "GET", Pattern: "/documents/{id}/verify/{step}", Perm: auth.FinanceRead, handle: s.documentStep},
 		{Method: "GET", Pattern: "/documents/{id}/file", Perm: auth.FinanceRead, handle: s.documentFile},
 		{Method: "POST", Pattern: "/documents/{id}/retry", Perm: auth.DocumentUpload, Write: WriteOperator, Workflow: "document-upload", handle: s.documentRetry},
+		{Method: "POST", Pattern: "/documents/{id}/reextract", Perm: auth.DocumentUpload, Write: WriteOperator, Workflow: "document-upload", handle: s.documentReextract},
 		{Method: "POST", Pattern: "/documents/{id}/manual", Perm: auth.CostReview, Write: WriteOperator, Workflow: "document-review", handle: s.documentManual},
 		{Method: "POST", Pattern: "/documents/{id}/corrections", Perm: auth.CostReview, Write: WriteOperator, Workflow: "document-review", handle: s.documentCorrect},
 	}, s.approvalRoutes()...)
@@ -140,6 +141,7 @@ func (s *Server) documentPage(w http.ResponseWriter, r *http.Request, sess *auth
 		"Headers":     extraction.HeaderFields, "SupplierFields": extraction.SupplierFields, "LineFields": extraction.LineFields,
 		"DocumentKinds": extraction.DocumentKinds, "ChargeKinds": extraction.ChargeKinds}
 	data["Approved"] = r.URL.Query().Get("approved") == "1"
+	data["Models"] = s.ExtractionModels
 	data["ApprovalError"], data["ApprovalSaved"] = r.URL.Query().Get("aerror"), r.URL.Query().Get("asaved")
 	rv, err := s.Costs.Review(r.Context(), id)
 	switch {
@@ -213,6 +215,35 @@ func (s *Server) documentRetry(w http.ResponseWriter, r *http.Request, sess *aut
 	case errors.Is(err, documents.ErrNotFound):
 		s.fail(w, r, sess, http.StatusNotFound, "Document not found.")
 	case errors.Is(err, documents.ErrNotRetryable):
+		s.fail(w, r, sess, http.StatusConflict, err.Error())
+	case err != nil:
+		s.internal(w, r, sess, err)
+	default:
+		http.Redirect(w, r, fmt.Sprintf("/documents/%d", id), http.StatusSeeOther) //nolint:gosec // G710: same-site path built from a parsed integer ID
+	}
+}
+
+// documentReextract queues a new extraction with one of the configured
+// models (ADR 0009 amendment 2026-12-29).
+func (s *Server) documentReextract(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	id, ok := docID(r)
+	if !ok {
+		s.fail(w, r, sess, http.StatusNotFound, "Document not found.")
+		return
+	}
+	model := strings.TrimSpace(r.PostFormValue("model"))
+	allowed := false
+	for _, m := range s.ExtractionModels {
+		allowed = allowed || m == model
+	}
+	if !allowed {
+		s.fail(w, r, sess, http.StatusBadRequest, "Choose one of the configured extraction models.")
+		return
+	}
+	switch err := s.Documents.Reextract(r.Context(), id, model, sess.Operator.ID); {
+	case errors.Is(err, documents.ErrNotFound):
+		s.fail(w, r, sess, http.StatusNotFound, "Document not found.")
+	case errors.Is(err, documents.ErrNotReextractable):
 		s.fail(w, r, sess, http.StatusConflict, err.Error())
 	case err != nil:
 		s.internal(w, r, sess, err)

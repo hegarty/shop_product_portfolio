@@ -11,6 +11,7 @@ import (
 
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
+	"github.com/hegarty/shop_product_portfolio/internal/documents"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
@@ -688,5 +689,94 @@ func TestConversion_DefaultsToOneUnlessThePackIsStated(t *testing.T) {
 	var n int
 	if err := e.Pool.QueryRow(ctx, `SELECT count(*) FROM invoice_lines WHERE disposition='matched' AND conv_numerator=1 AND conv_denominator=1`).Scan(&n); err != nil || n != 2 {
 		t.Errorf("defaulted conversions recorded: %d, %v", n, err)
+	}
+}
+
+// TestReextract_NewDraftWithTheChosenModel (ADR 0009 amendment
+// 2026-12-29): a document that is not approved can be re-extracted with
+// another configured model. The new draft is stored next to the old one
+// and the review moves to it, without the old line decisions; a model the
+// worker doesn't have fails without retry; it is refused while queued and
+// once the document is approved; each request is audited.
+func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st, docs := e.Costs(), e.Docs()
+	f := extractiontest.ApprovableInvoice("INV-700")
+	doc := e.Extracted(f, "invoice")
+	first, _ := st.Review(ctx, doc)
+	if err := st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: first.Extraction.ID, Actor: harness.Reviewer,
+		Lines: map[int]costs.LineChoice{0: {Disposition: costs.Matched, ItemID: fixtures.ItemPegBlack, Num: 1, Den: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	other := &extractiontest.Fake{ID: "other-model"}
+	better := f.Draft
+	better.Lines = better.Lines[:3] // the other model drops the sample line
+	other.Script(f.Bytes, better)
+	w := e.Worker(nil)
+	w.ModelID, w.Models = "fake-model", map[string]extraction.Model{"other-model": other}
+	drain := func() {
+		for {
+			ran, err := w.RunOnce(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ran {
+				return
+			}
+		}
+	}
+
+	if err := docs.Reextract(ctx, doc, "other-model", harness.Reviewer); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := docs.Get(ctx, doc); d.JobStatus != "queued" || d.JobModel != "other-model" {
+		t.Fatalf("not queued with the model: %+v", d)
+	}
+	if err := docs.Reextract(ctx, doc, "other-model", harness.Reviewer); !errors.Is(err, documents.ErrNotReextractable) {
+		t.Errorf("re-extracting a queued document: %v", err)
+	}
+	drain()
+	r, err := st.Review(ctx, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Extraction.ID <= first.Extraction.ID || r.Extraction.ModelID != "other-model" || len(r.Draft.Lines) != 3 {
+		t.Errorf("review not on the new draft: #%d %s, %d lines", r.Extraction.ID, r.Extraction.ModelID, len(r.Draft.Lines))
+	}
+	if len(r.Resolutions.Lines) != 0 {
+		t.Errorf("old line decisions carried over: %v", r.Resolutions.Lines)
+	}
+	if n := testenv.Count(t, e.Pool, "document_extractions"); n != 2 {
+		t.Errorf("extractions: %d, want the old and the new", n)
+	}
+
+	// A model the worker doesn't have: failed, not retried.
+	if err := docs.Reextract(ctx, doc, "unknown-model", harness.Reviewer); err != nil {
+		t.Fatal(err)
+	}
+	drain()
+	if d, _ := docs.Get(ctx, doc); d.JobStatus != "failed" || d.JobError != "model_not_allowed" {
+		t.Errorf("unknown model: %+v", d)
+	}
+
+	var audits int
+	if err := e.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action='document.reextract'`).Scan(&audits); err != nil || audits != 2 {
+		t.Errorf("audit rows: %d, %v", audits, err)
+	}
+
+	// Back on the default model, then approved: no more re-extraction.
+	e.Model.Script(f.Bytes, f.Draft)
+	if err := docs.Reextract(ctx, doc, "fake-model", harness.Reviewer); err != nil {
+		t.Fatal(err)
+	}
+	drain()
+	r = resolveAll(t, st, doc, costs.SupplierChoice{CreateName: "Example Alloy Parts"})
+	if _, _, err := approve(st, r, "rx1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := docs.Reextract(ctx, doc, "other-model", harness.Reviewer); !errors.Is(err, documents.ErrNotReextractable) {
+		t.Errorf("re-extracting an approved document: %v", err)
 	}
 }

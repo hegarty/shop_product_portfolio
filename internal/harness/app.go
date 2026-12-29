@@ -98,6 +98,8 @@ func (e *Env) start(a *auth.Authenticator) *App {
 		FinanceEnabled: true, Documents: e.Docs(), Costs: e.Costs(),
 		StockLocation: e.StockLocation,
 		Sales:         &sales.Reader{Pool: e.Pool, Tenant: Tenant},
+		// The fake's model first (the default), and one other.
+		ExtractionModels: []string{"fake-model", "other-model"},
 	}
 	h, err := srv.Handler()
 	if err != nil {

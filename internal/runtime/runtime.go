@@ -66,6 +66,10 @@ type Config struct {
 	// ExtractionRoleARN, when set, is the role model calls are made with
 	// (assumed from the pod's role; ADR 0009 amendment 2026-12-24).
 	ExtractionRoleARN string
+	// ExtractionModels are the models a re-extraction may be run with
+	// (EXTRACTION_MODELS, comma-separated), the default first. The worker
+	// and the web app must list the same models.
+	ExtractionModels []string
 	// Local-development overrides (used only when the secret IDs are empty).
 	localDB dbx.Config
 }
@@ -97,6 +101,7 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		ExtractionModel:     l.StringDefault("EXTRACTION_MODEL", "us.amazon.nova-2-lite-v1:0"),
 		ExtractionRoleARN:   l.StringDefault("EXTRACTION_ROLE_ARN", ""),
 	}
+	c.ExtractionModels = ModelList(c.ExtractionModel, os.Getenv("EXTRACTION_MODELS"))
 	if needShopify {
 		c.ShopDomain = l.String("SHOPIFY_SHOP_DOMAIN")
 	}
@@ -255,4 +260,18 @@ func (c Config) ConnectDB(ctx context.Context, s *Secrets) (*pgxpool.Pool, error
 	cfg := c.localDB
 	cfg.SSLMode = c.SSLMode
 	return dbx.Connect(ctx, cfg, os.Getenv("DATABASE_PASSWORD"))
+}
+
+// ModelList is the default model followed by the others listed
+// (comma-separated), without blanks or repeats.
+func ModelList(def, others string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, m := range append([]string{def}, strings.Split(others, ",")...) {
+		if m = strings.TrimSpace(m); m != "" && !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
 }
