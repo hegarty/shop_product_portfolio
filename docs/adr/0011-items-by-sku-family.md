@@ -1,6 +1,6 @@
 # 0011: Items: variants grouped by SKU family, and where their sales will come from
 
-**Status:** Proposed 2026-12-28. Owner decisions recorded 2026-12-28.
+**Status:** Accepted 2026-12-28 (owner decisions J1–J5). Item pages in production; sales and attribution wait for the ingestor's deployment (see the hand-off amendment).
 
 ## Context
 The owner wants one page per item. An item is a product like foot pegs, sold in several
@@ -116,11 +116,35 @@ come from **one Shopify location: NJ Warehouse**.
   zero, and a notice that lists the real location names.
 - The inventory item page still shows every location separately.
 
+### Amendment 2026-12-28: ingestor hand-off, what landed
+Steps 1 and 2 are built, merged and recorded in shop_docs
+[ADR-0021](https://github.com/hegarty/shop_docs/blob/main/docs/adr/0021-ingestor-order-lines-attribution-and-own-app.md).
+Where the build differs from the plan above:
+- **Lines** store `current_quantity` (units kept, refunds and removals excluded) rather
+  than a refunded quantity, plus `original_total`, `discounts` (all allocations) and
+  `net_sales` (after discounts, before tax).
+- **Channels** keep paid and organic apart: `paid_search`, `paid_social`, `paid_other`,
+  `organic_search`, `organic_social`, `email`, `referral`, `direct`, `unknown`
+  (`attribution_version` 1). "Search", "organic", "CPC" and "social" are roll-ups of them.
+- **`marketingEvent` is not fetched** (it needs `read_marketing_events`); UTM parameters
+  and Shopify's marketing tactic are enough for these channels.
+- Only the referrer host and landing path are stored.
+
+Step 3, deployment:
+- done: the migrations collision (a table per service), the ingestor's own Shopify app
+  with client credentials in `commerce-intel/shopify/devmoto/ingestor`, and its role
+  grant (eks-prod#52, applied);
+- still to do: push role and CI release job, eks-prod-gitops manifests, the owner's
+  Shopify grants (`read_orders`, protected customer data, `read_all_orders`), and the
+  backfill.
+
+Step 4 (this service reading the ingestor's tables) is unchanged and still to come.
+
 ## Consequences
 - An item page exists today for every guideline-built SKU family. Coverage depends on how
   many live SKUs follow the guideline. `/items` shows the count ("N of M active variants
   are grouped").
-- Sales stay empty until steps 1–3 land. The page says so rather than showing zero.
+- Sales stay empty until the ingestor is deployed and step 4 lands. The page says so rather than showing zero.
 - Shopify's journey data is partial: no session cookie means no visit. "Unknown" will be
   a real share of orders and is shown as such.
 
