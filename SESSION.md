@@ -3,15 +3,25 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-28** (staging and production run `v20261228-3ee0274fd72d`, names and revision fix; schema version 6. Item pages and names (ADR 0011, #50, #51) in production as `v20261228-3df3efcbd433`; NJ Warehouse stock on `feat/stock-location`.)
+**Last updated: 2026-12-28** (staging and production run `v20261228-c7eae8d74beb`: item pages, names and NJ Warehouse stock (ADR 0011 J1–J5); schema version 6. The ingestor side of sales is merged but not deployed: shop_docs ADR-0021.)
 
-## Item stock from NJ Warehouse (2026-12-28, `feat/stock-location`, ADR 0011 J5)
+## Sales source: shop_ingestor work (2026-12-28, shop_docs ADR-0021)
+Option 1 from ADR 0011 (extend and deploy the ingestor). All merged; the ingestor is **not deployed**.
+- **shop_ingestor#42:** order lines with variant, product, SKU, kept quantity, discounts and net sales; each order's last visit with a versioned channel. Fixed two existing faults: lines were never written, and the line query was over Shopify's cost limit.
+- **shop_platform#37, shop_ingestor#43, shop_analytics#29:** a migrations table per service (`db.MigrateTable`), closing the shared `schema_migrations` collision (open item 6 below).
+- **shop_ingestor#44:** its own Shopify app, using client credentials from `commerce-intel/shopify/devmoto/ingestor` (populated by the owner). Requires `read_orders` and refuses write scopes at start-up.
+- **eks-prod#52, applied 2026-12-28:** the secret was imported (shell only, value untouched) and the ingestor role reads it; both units plan clean.
+- **Next:** ingestor push role and CI release job; eks-prod-gitops manifests; the owner's Shopify grants; backfill. Then this repo: a read grant on `orders`/`order_line_items` and the Sales section (ADR 0011 step 4, its own amendment).
+- No code changed in this repo; ADR 0011 gained the hand-off amendment and is now Accepted. **`make verify` (2026-12-28): PASS.**
+
+## Item stock from NJ Warehouse (2026-12-28, #52, ADR 0011 J5; in production 2026-12-28)
 - **Asked for:** on hand and available on the item pages from the NJ Warehouse location only.
 - **Built:**
   - `STOCK_LOCATION` (a Shopify location name, case-insensitive) limits the item totals and the stock value. Unset means all locations.
   - The pages state the location. An unknown name counts nothing and lists the real location names.
   - Set in eks-prod-gitops for staging and production with the promotion.
 - **Tests:** row J2. **`make verify` (2026-12-28): PASS**; golangci-lint: 0 issues.
+- **Rollout (`v20261228-c7eae8d74beb`):** staging eks-prod-gitops#39 (healthz/readyz 200, Keycloak postdeploy 22/22); production #40 (live-smoke all ok, no error logs, promoted tag present). Both log `item stock location` = `NJ Warehouse`. Not yet confirmed against Shopify: that the name matches a real location (the pages would show the notice if not).
 - **Item names (#51)** are in production as `v20261228-3df3efcbd433` (staging eks-prod-gitops#37 with postdeploy 22/22; production #38 with live-smoke all ok).
 
 ## Item names (2026-12-28, `feat/item-names`, ADR 0011 amendment J4)
@@ -543,8 +553,8 @@ Live AWS state, checked read-only 2026-12-06:
    image → promotion PR in eks-prod-gitops.
 4. SKU guideline decisions D1–D5 (shop_docs `docs/sku-guideline/current.html` §16).
 5. Authoritative kit BOM feed from Handled — none; composition shows unavailable.
-6. Platform: shared `public.schema_migrations` collision (ingestor/analytics), dedicated
-   DB roles per service, network policies for `commerce-intel`.
+6. Platform: dedicated DB roles per service, network policies for `commerce-intel`. (The
+   shared `public.schema_migrations` collision was fixed 2026-12-28, shop_docs ADR-0021.)
 
 ## Findings worth remembering
 - Session cookies use `Max-Age`, not `Expires`: with the fixed test clock the browser
