@@ -15,6 +15,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/skuguide"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
+	"github.com/hegarty/shop_product_portfolio/internal/valuation"
 )
 
 func pageParam(r *http.Request) int {
@@ -85,22 +86,6 @@ type variantView struct {
 	MarginLabel string
 }
 
-func marginLabel(m economics.Margin) string {
-	switch m.Status {
-	case economics.OK:
-		return fmt.Sprintf("%s %s (%s%%)", m.GrossProfit, m.Currency, m.MarginPct)
-	case economics.MissingCost:
-		return "no cost — no trusted cost source for this item"
-	case economics.MissingPrice:
-		return "no price"
-	case economics.CurrencyMismatch:
-		return "not calculated — cost and price are in different currencies"
-	case economics.ZeroPrice:
-		return "price is zero"
-	}
-	return string(m.Status)
-}
-
 func (s *Server) productDetail(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	id, ok := toGID("Product", r.PathValue("id"))
 	if !ok {
@@ -145,35 +130,20 @@ func (s *Server) productDetail(w http.ResponseWriter, r *http.Request, sess *aut
 	var views []variantView
 	for _, v := range p.Variants {
 		vv := variantView{VariantDetail: v, HasBOM: len(v.Components) > 0}
-		unit, label := pickCost(recOf(v.InventoryItemID), economics.Amount{Value: v.Cost, Currency: v.CostCur})
-		vv.CostStatus = unit.Source
-		vv.Margin, err = economics.UnitMargin(economics.Amount{Value: v.Price, Currency: v.PriceCur}, unit.Amount)
+		u, err := valuation.Value(recOf(v.InventoryItemID), economics.Amount{Value: v.Cost, Currency: v.CostCur}, economics.Amount{Value: v.Price, Currency: v.PriceCur})
 		if err != nil {
 			s.internal(w, r, sess, err)
 			return
 		}
-		vv.MarginLabel = marginLabel(vv.Margin)
-		switch unit.Source {
+		vv.CostStatus, vv.Margin, vv.MarginLabel = u.Cost.Source, u.Margin, u.MarginLabel
+		switch u.Cost.Source {
 		case economics.SourceApproved:
-			vv.Cost, vv.CostCur, vv.CostSource = display(unit.Value), unit.Currency, label
-			if vv.Margin.Status == economics.OK {
-				vv.MarginLabel += " — before freight and duty"
-			}
+			vv.Cost, vv.CostCur, vv.CostSource = valuation.Display(u.Cost.Value), u.Cost.Currency, u.CostLabel
 		case economics.SourceShopify:
-			vv.CostSource = label + "; observed " + when(v.CostObservedAt)
+			vv.CostSource = u.CostLabel + "; observed " + when(v.CostObservedAt)
 		}
 		if vv.HasBOM {
-			comps := make([]economics.Component, 0, len(v.Components))
-			vv.Components = append([]catalog.ComponentDetail(nil), v.Components...)
-			for i, c := range vv.Components {
-				cu, _ := pickCost(recOf(c.InventoryItemID), economics.Amount{Value: c.Cost, Currency: c.CostCur})
-				comps = append(comps, economics.Component{SKU: c.ComponentSKU, Quantity: c.Quantity, Cost: cu.Amount, Resolved: c.InventoryItemID != ""})
-				vv.Components[i].Cost, vv.Components[i].CostCur = cu.Value, cu.Currency
-				if cu.Source == economics.SourceApproved {
-					vv.Components[i].Cost = display(cu.Value)
-				}
-			}
-			if vv.KitCost, err = economics.SumKit(comps, true); err != nil {
+			if vv.Components, vv.KitCost, err = valuation.Kit(v.Components, recOf); err != nil {
 				s.internal(w, r, sess, err)
 				return
 			}
@@ -366,11 +336,9 @@ func (s *Server) supplierCreate(w http.ResponseWriter, r *http.Request, sess *au
 		data["Error"] = err.Error()
 	case errors.Is(err, suppliers.ErrIdempotencyMismatch):
 		data["Error"], data["IdempotencyKey"] = err.Error(), newKey()
+	case errors.Is(err, suppliers.ErrMissingKey):
+		data["Error"], data["IdempotencyKey"] = "This form has expired. Submit it again.", newKey()
 	default:
-		if strings.Contains(err.Error(), "idempotency key") {
-			data["Error"], data["IdempotencyKey"] = "This form has expired. Submit it again.", newKey()
-			break
-		}
 		s.internal(w, r, sess, err)
 		return
 	}

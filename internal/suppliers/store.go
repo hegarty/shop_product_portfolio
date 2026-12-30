@@ -29,6 +29,9 @@ var (
 	ErrIdempotencyMismatch = errors.New("this form was already submitted with different values; reload and try again")
 	ErrNotFound            = errors.New("supplier not found")
 	ErrUnknownItems        = errors.New("one or more inventory items are not in the catalog")
+	// ErrMissingKey: a create without an idempotency key or an actor (the
+	// form expired or was not the app's).
+	ErrMissingKey = errors.New("suppliers: idempotency key and actor are required")
 )
 
 // Supplier is a stored supplier.
@@ -86,7 +89,7 @@ func (s *Store) Create(ctx context.Context, req CreateRequest) (Supplier, bool, 
 	case len(name) > 200:
 		return Supplier{}, false, fmt.Errorf("%w: name is longer than 200 characters", ErrInvalid)
 	case req.IdempotencyKey == "" || req.Actor == "":
-		return Supplier{}, false, errors.New("suppliers: idempotency key and actor are required")
+		return Supplier{}, false, ErrMissingKey
 	}
 	if email != "" {
 		if a, err := mail.ParseAddress(email); err != nil || a.Address != email {

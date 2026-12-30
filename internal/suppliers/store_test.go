@@ -33,6 +33,11 @@ func TestSuppliers_CreateValidatesAndIsIdempotent(t *testing.T) {
 	if _, _, err := st.Create(ctx, suppliers.CreateRequest{Name: "  ", IdempotencyKey: "a", Actor: "op"}); !errors.Is(err, suppliers.ErrInvalid) {
 		t.Fatalf("blank name: %v", err)
 	}
+	for _, req := range []suppliers.CreateRequest{{Name: "X", Actor: "op"}, {Name: "X", IdempotencyKey: "a"}} {
+		if _, _, err := st.Create(ctx, req); !errors.Is(err, suppliers.ErrMissingKey) {
+			t.Errorf("no key or actor %+v: %v, want ErrMissingKey", req, err)
+		}
+	}
 	if _, _, err := st.Create(ctx, suppliers.CreateRequest{Name: "X", ContactEmail: "not-an-email", IdempotencyKey: "a", Actor: "op"}); !errors.Is(err, suppliers.ErrInvalid) {
 		t.Fatalf("bad email: %v", err)
 	}

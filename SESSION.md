@@ -5,6 +5,34 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
 
+## API step 3: valuation, items and sales roll-ups moved into the domain (2026-12-30, no behavior change; not deployed)
+Source: `shop_docs/docs/plans/api-and-app-frontend.md`, section 8 step 3. Step 2 merged
+as #65. No ADR.
+- **`internal/valuation` (new):** the cost precedence and labels (ADR 0010, B3/B4), the
+  unit margin label and its "before freight and duty" suffix.
+  - `Value`, `Cost`, `Shown`, `Display`, `MarginLabel`.
+  - `Kit` costs a kit's components.
+  - `Reader.Item` builds an inventory item's financials.
+  - The product, inventory-item and item pages call it; `pickCost`, `marginLabel`,
+    `display` and `itemFinancials`' composition are gone from `internal/web`.
+- **`internal/items` (new):** grouping by SKU family, the title rule, totals,
+  `ApplyCosts` (stock value, cost range), `AttachSales`, `GrossMarginOf` and `Sorted`.
+  - `TestItemTitle_SharedWordsWithoutFitment` moved with `Title`, with its name and cases
+    unchanged.
+  - `internal/web/margin.go` is removed.
+- **`sales.Summarize`:** the 24-month window, channel roll-ups and retired-SKU folding.
+  `itemSales` in `web` now only reads and attaches.
+- **`suppliers.ErrMissingKey`** replaces the handler's match on the error text
+  "idempotency key". It still covers a missing actor, as before.
+- **Unchanged:** routes, `AllowedOperatorWrites`, page output. No HTTP or browser test
+  changed.
+- **New tests:** `TestValue_PrecedenceAndLabels`, `TestKit_ComponentsByPrecedence`,
+  `TestGroupVariants_TotalsAndLoose`, `TestApplyCosts_ValueRangeAndMargin`,
+  `TestSummarize_WindowRollupsAndRetired`, plus `ErrMissingKey` cases in
+  `TestSuppliers_CreateValidatesAndIsIdempotent`. Mapped to I14, J1, J3 and J4.
+- **`make verify`:** pass. `golangci-lint` is not installed locally, so CI's lint job
+  checks it.
+
 ## API step 2: review and correction logic moved into the domain (2026-12-30, no behavior change; not deployed)
 Source: shop_docs#35 (draft plan `docs/plans/api-and-app-frontend.md`, section 8 step 2).
 No ADR: nothing a user sees, no route, no write workflow changes.
