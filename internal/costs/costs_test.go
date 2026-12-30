@@ -719,6 +719,17 @@ func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Only a configured model is accepted, before the document is looked up.
+	models := []string{"fake-model", "other-model"}
+	for _, m := range []string{"", "not-configured"} {
+		if err := docs.Reextract(ctx, doc, m, models, harness.Reviewer); !errors.Is(err, documents.ErrModelNotAllowed) {
+			t.Errorf("model %q: %v, want ErrModelNotAllowed", m, err)
+		}
+	}
+	if err := docs.Reextract(ctx, 999999, "not-configured", models, harness.Reviewer); !errors.Is(err, documents.ErrModelNotAllowed) {
+		t.Errorf("unknown document, unknown model: %v, want ErrModelNotAllowed", err)
+	}
+
 	other := &extractiontest.Fake{ID: "other-model"}
 	better := f.Draft
 	better.Lines = better.Lines[:3] // the other model drops the sample line
@@ -737,13 +748,13 @@ func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
 		}
 	}
 
-	if err := docs.Reextract(ctx, doc, "other-model", harness.Reviewer); err != nil {
+	if err := docs.Reextract(ctx, doc, "other-model", models, harness.Reviewer); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := docs.Get(ctx, doc); d.JobStatus != "queued" || d.JobModel != "other-model" {
 		t.Fatalf("not queued with the model: %+v", d)
 	}
-	if err := docs.Reextract(ctx, doc, "other-model", harness.Reviewer); !errors.Is(err, documents.ErrNotReextractable) {
+	if err := docs.Reextract(ctx, doc, "other-model", models, harness.Reviewer); !errors.Is(err, documents.ErrNotReextractable) {
 		t.Errorf("re-extracting a queued document: %v", err)
 	}
 	drain()
@@ -764,7 +775,7 @@ func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
 	}
 
 	// A model the worker doesn't have: failed, not retried.
-	if err := docs.Reextract(ctx, doc, "unknown-model", harness.Reviewer); err != nil {
+	if err := docs.Reextract(ctx, doc, "unknown-model", []string{"unknown-model"}, harness.Reviewer); err != nil {
 		t.Fatal(err)
 	}
 	drain()
@@ -779,7 +790,7 @@ func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
 
 	// Back on the default model, then approved: no more re-extraction.
 	e.Model.Script(f.Bytes, f.Draft)
-	if err := docs.Reextract(ctx, doc, "fake-model", harness.Reviewer); err != nil {
+	if err := docs.Reextract(ctx, doc, "fake-model", models, harness.Reviewer); err != nil {
 		t.Fatal(err)
 	}
 	drain()
@@ -787,7 +798,7 @@ func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
 	if _, _, err := approve(st, r, "rx1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := docs.Reextract(ctx, doc, "other-model", harness.Reviewer); !errors.Is(err, documents.ErrNotReextractable) {
+	if err := docs.Reextract(ctx, doc, "other-model", models, harness.Reviewer); !errors.Is(err, documents.ErrNotReextractable) {
 		t.Errorf("re-extracting an approved document: %v", err)
 	}
 }

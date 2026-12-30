@@ -44,6 +44,9 @@ func (e *BlockedError) Error() string {
 	return "approval refused: " + strings.Join(msgs, "; ")
 }
 
+// Blocking is how many of the checks block approval.
+func (e *BlockedError) Blocking() int { return countBlocking(e.Checks) }
+
 // Store approves and reads costs for one tenant.
 type Store struct {
 	Pool   *pgxpool.Pool

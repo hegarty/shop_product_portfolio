@@ -29,6 +29,15 @@ type Conversion struct{ Num, Den int }
 
 func (c Conversion) String() string { return fmt.Sprintf("%d/%d", c.Num, c.Den) }
 
+// Input is the conversion as a reviewer types it: "1" or "10" for whole
+// numbers, "1/2" otherwise.
+func (c Conversion) Input() string {
+	if c.Den == 1 {
+		return fmt.Sprint(c.Num)
+	}
+	return c.String()
+}
+
 // Valid reports a usable conversion.
 func (c Conversion) Valid() bool { return c.Num > 0 && c.Den > 0 }
 

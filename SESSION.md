@@ -5,6 +5,38 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
 
+## API step 2: review and correction logic moved into the domain (2026-12-30, no behavior change; not deployed)
+Source: shop_docs#35 (draft plan `docs/plans/api-and-app-frontend.md`, section 8 step 2).
+No ADR: nothing a user sees, no route, no write workflow changes.
+- **Moved:**
+  - **Review lines:** `costs.Review.Lines()` (`internal/costs/lines.go`) is the per-line
+    view model. It covers SKU and source, automatic and pending matches, conflicts,
+    conversion and source, field provenance and the preview unit cost.
+    - The template reads it directly; `reviewView`, `previewCost` and `lineView` are gone
+      from `internal/web`.
+    - The default conversion is one function, `defaultConversion`, shared with `load`.
+    - `Conversion.Input` replaces `convInput`.
+  - **Corrections:** `extraction.Correct` (`internal/extraction/correct.go`) decodes the
+    draft, applies earlier edits, parses the path, reads the old value, validates and
+    stores.
+    - It runs against a small `CorrectionStore` interface. Bad input comes back as a
+      `*CorrectionError`.
+    - It lives in `extraction`, not `documents`, because `extraction` already imports
+      `documents` (worker), so `documents.Correct` would be an import cycle.
+  - **Item references:** `matching.Index.Lookup` with `ErrNoSuchSKU`, `ErrNoSuchItem` and
+    `*AmbiguousSKUError`, plus `Item.Ref`, `Label` and `Color`.
+  - **Re-extract:** `documents.Reextract(ctx, id, model, allowed, actor)` refuses a model
+    not configured with `ErrModelNotAllowed`, before the document is looked up.
+  - **Blocking count:** `costs.BlockedError.Blocking()`.
+- **Unchanged:** handler messages, status codes and redirects; `AllowedOperatorWrites`
+  and the route table. No test in `internal/web` or `acceptance/` changed.
+- **Tests:**
+  - new: `TestLines_*`, `TestCorrect_*`, `TestLookup_ItemReferences`,
+    `TestBlockedError_CountsBlocking`, `TestConversion_Input`, all mapped in the
+    acceptance matrix (H5, I2, I9, I12);
+  - `TestReextract_NewDraftWithTheChosenModel` now also covers the allow-list.
+- **`make verify`:** baseline pass on `main` `ab3e6f2`; pass after the change.
+
 ## Only required fields block (2026-12-29, #61, ADR 0010 B17–B20, `prompt-v5`; in production 2026-12-29)
 Owner request: no more than one to three things to address per invoice. Document 1
 (Jinhua Fengmo, 2026-11-19, 42 lines, re-extracted by Sonnet 5.6) showed 44 blocking checks.
