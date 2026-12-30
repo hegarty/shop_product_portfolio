@@ -3,9 +3,9 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
+**Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
 
-## Only required fields block (2026-12-29, `feat/invoice-rules`, ADR 0010 B17–B20, `prompt-v5`)
+## Only required fields block (2026-12-29, #61, ADR 0010 B17–B20, `prompt-v5`; in production 2026-12-29)
 Owner request: no more than one to three things to address per invoice. Document 1
 (Jinhua Fengmo, 2026-11-19, 42 lines, re-extracted by Sonnet 5.6) showed 44 blocking checks.
 - **Read-only production query** (diagnostic pod, deleted with its configmap after): 40
@@ -26,8 +26,20 @@ Owner request: no more than one to three things to address per invoice. Document
 - **Expected on document 1 after deploy** (from the query, not yet seen on the page):
   three blockers, lines 5, 10 and 11.
 - **`make verify`:** pass.
+- **Rollout (`v20261229-70596ebb540d`, `sha256:0c24f938…`):**
+  - staging eks-prod-gitops#51: Flux Ready, healthz/readyz 200, no warning or error
+    logs, Keycloak postdeploy all 22 checks passed;
+  - production #52: Flux Ready, web and extract rolled out, live-smoke all ok, no
+    warning or error logs, tagged `promoted-v20261229-70596ebb540d`.
+- **Owner next:** open document 1's review (no re-extract needed); it should show three
+  things: line 5, lines 10 and 11. Not yet confirmed on the page.
 
-## Color name alone (2026-12-29, `feat/color-name-only`, ADR 0009 amendment, `prompt-v4`)
+## Color name alone (2026-12-29, #60, ADR 0009 amendment, `prompt-v4`; in production 2026-12-29)
+- **Rollout (`v20261229-d5a6f8e9b9ab`):** staging eks-prod-gitops#49 (healthz/readyz 200,
+  postdeploy all 22 checks passed); production #50 (live-smoke all ok, no warning or
+  error logs, tagged `promoted-v20261229-d5a6f8e9b9ab`). The owner then re-extracted
+  document 1 with Sonnet 5.6 (extraction 4, `prompt-v4`; extraction 3 was Fable 5.2,
+  `prompt-v3`).
 - **Asked for**, on document 1's review: show "Color", and read a color like "Black (black
   pedal)" as "Black". The owner then re-extracts document 1.
 - **Built:**
@@ -40,7 +52,23 @@ Owner request: no more than one to three things to address per invoice. Document
 - **Tests:** row I19 updated, `TestPrompt_ColorIsTheNameAlone`. **`make verify`
   (2026-12-29): PASS.**
 
-## Re-extract with a chosen model (2026-12-29, `feat/reextract-with-model`, ADR 0009 amendment)
+## Re-extract with a chosen model (2026-12-29, #59, ADR 0009 amendment; in production 2026-12-29)
+- **Rollout (`v20261229-e20e2590f1d7`, `sha256:c83fa7bb…`):**
+  - staging eks-prod-gitops#46: schema 7, healthz/readyz 200, no warning or error logs,
+    Keycloak postdeploy all 22 checks passed;
+  - production #48: Flux Ready, schema 7, live-smoke all ok, no warning or error logs,
+    tagged `promoted-v20261229-e20e2590f1d7`. The worker and web log
+    `["us.anthropic.claude-sonnet-5-6","us.anthropic.claude-fable-5-2"]`.
+- **Fable 5.2 preconditions:**
+  - every Fable model requires Bedrock data retention `aws_review`. The management
+    account was set to it in us-east-1, us-east-2 and us-west-2 (owner decision): AWS
+    may keep inputs and outputs up to 30 days for review inside AWS, not shared with
+    Anthropic;
+  - landingzone#6 (applied) lets the invoker role call Fable 5.2;
+  - a test call succeeded.
+- **CI:** eks-prod-gitops `validate` failed three times on schema downloads from
+  raw.githubusercontent.com (no validation errors) and the ruleset blocked the merge.
+  #47 caches schemas and retries download-only failures.
 - **Why:** document 1 was extracted by Nova 2 Lite on 24 Dec, before Sonnet 5.6, and
   shows Nova's documented faults. Nothing could run it again. The owner wants to try
   Claude Fable.
@@ -54,7 +82,10 @@ Owner request: no more than one to three things to address per invoice. Document
 - **Tests:** row I20. **`make verify` (2026-12-29): PASS.**
 - **Owner:** each extra model needs the landingzone invoker role to allow it.
 
-## Review: colour quantities and default conversion (2026-12-29, `feat/review-colour-and-conversion`, ADR 0010 B16)
+## Review: colour quantities and default conversion (2026-12-29, #57, ADR 0010 B16; in production 2026-12-29)
+- **Rollout of #56 and #57 (`v20261229-21194177533a`):** staging eks-prod-gitops#44
+  (healthz/readyz 200, postdeploy all 22 checks passed); production #45 (live-smoke all
+  ok, no warning or error logs, tagged `promoted-v20261229-21194177533a`).
 - **Asked for**, on document 1's review: drop the quantity that follows the colour
   ("Black 80"), and default units per purchase unit to 1 unless the invoice makes it clear
   or it is entered.
@@ -69,7 +100,7 @@ Owner request: no more than one to three things to address per invoice. Document
 - **Tests:** row I19 (new), I2 updated; `TestBrowser_ResolveAndApproveInvoice` now
   expects the default. **`make verify` (2026-12-29): PASS.**
 
-## Item unit cost and gross margin (2026-12-29, `feat/item-gross-margin`, ADR 0011 J6)
+## Item unit cost and gross margin (2026-12-29, #56, ADR 0011 J6; in production 2026-12-29)
 - **Asked for:** DevMoto's unit cost and the gross margin in dollars and percent, near the
   stock value at cost.
 - **Built (finance only):**
