@@ -53,7 +53,7 @@ func TestTidyColours_RemovesTheQuantityOnlyWhenItIsTheQuantity(t *testing.T) {
 // color name alone (owner request 2026-12-29), with the printed cell as the
 // evidence, and to infer it only when the description or SKU names it.
 func TestPrompt_ColorIsTheNameAlone(t *testing.T) {
-	if PromptVersion != "prompt-v4" {
+	if PromptVersion != "prompt-v5" {
 		t.Errorf("prompt version %q", PromptVersion)
 	}
 	for _, want := range []string{`color is the color name alone, in title case`, `"Black (black pedal)"`, `keep the whole printed cell as the evidence`, `presence "inferred"`} {
@@ -62,3 +62,48 @@ func TestPrompt_ColorIsTheNameAlone(t *testing.T) {
 		}
 	}
 }
+
+// TestPrompt_EveryUploadIsAnInvoice: prompt-v5 (owner decisions B17-B19)
+// tells the model to ignore the title when choosing the kind, to read
+// placeholder cells as missing and never to make up an invoice number.
+func TestPrompt_EveryUploadIsAnInvoice(t *testing.T) {
+	for _, want := range []string{`Every document uploaded here is an invoice`, `Ignore the title when choosing document.kind`,
+		`"Order information"`, `only a placeholder ("/"`, `Never build one from the date`} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("prompt missing %q", want)
+		}
+	}
+}
+
+// TestTidyPlaceholders: "/", "-", "N/A" and the like are read as missing
+// (owner decision B18), anywhere in the draft; real values and reviewer
+// corrections are left alone.
+func TestTidyPlaceholders(t *testing.T) {
+	d := Draft{Supplier: map[string]Value{"name": V("Acme")}, Header: map[string]Value{"invoice_number": V("/"), "currency": V("USD")},
+		Lines: []map[string]Value{
+			{"devmoto_sku": V(" / "), "supplier_part_no": V("-"), "description": V("LED strobe"), "color": V("N/A")},
+			{"devmoto_sku": V("PEG-UB-BK"), "supplier_part_no": V("—"), "description": V("T-pedal")},
+		}}
+	got, tidied := TidyPlaceholders(d, func(p string) bool { return p == "lines[1].supplier_part_no" })
+	for _, p := range []string{"header.invoice_number", "lines[0].devmoto_sku", "lines[0].supplier_part_no", "lines[0].color"} {
+		if _, ok := tidied[p]; !ok {
+			t.Errorf("%s not tidied: %v", p, tidied)
+		}
+	}
+	if len(tidied) != 4 {
+		t.Errorf("tidied %v", tidied)
+	}
+	if v := got.Lines[0]["devmoto_sku"]; v.Presence != "missing" || v.Text != nil {
+		t.Errorf("placeholder SKU: %+v", v)
+	}
+	if got.Header["invoice_number"].Presence != "missing" || got.Lines[1]["devmoto_sku"].String() != "PEG-UB-BK" ||
+		got.Lines[1]["supplier_part_no"].String() != "—" || got.Header["currency"].String() != "USD" {
+		t.Errorf("tidied too much: %+v", got)
+	}
+	if d.Lines[0]["devmoto_sku"].String() != " / " || d.Header["invoice_number"].String() != "/" {
+		t.Error("the input draft was changed")
+	}
+}
+
+// V is a printed value.
+func V(s string) Value { return Value{Text: &s, Presence: "explicit", Confidence: "high"} }

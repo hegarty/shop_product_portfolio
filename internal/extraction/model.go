@@ -23,8 +23,10 @@ import (
 // is stored with every draft. v2: Converse API with one forced
 // record_extraction tool call (Amazon Nova 2 Lite, ADR 0009 amendment).
 // v3: revision only when printed apart from the number. v4: color is the
-// color name alone (owner request 2026-12-29).
-const PromptVersion = "prompt-v4"
+// color name alone (owner request 2026-12-29). v5: every upload is an
+// invoice whatever its title; placeholders are missing; no invented
+// invoice number (owner decisions B17-B19, 2026-12-29).
+const PromptVersion = "prompt-v5"
 
 // toolName is the only tool offered. It is an output channel, not an action:
 // the worker never executes it, it only reads the call's input as the draft.
@@ -44,6 +46,9 @@ Rules:
 - One entry in "lines" per printed product line, in printed order. Do not include subtotal, shipping, discount or total rows as lines; those go in "charges" or the header.
 - If a cell mixes fields (for example a color cell that also contains a quantity), split them into the right fields and say so in "notes".
 - color is the color name alone, in title case: "Black", "Silver", "Red". This is the one exception to copying values exactly: when the printed color cell also holds a quantity, a description or a repeat ("Black 80", "Black (black pedal)"), record only the color the line is sold in ("Black") with presence "explicit", and keep the whole printed cell as the evidence. If no color cell is printed but the line's description or SKU names its color plainly ("Black foot pegs", "...-BK"), record that color with presence "inferred". If the color is unclear or two colors are equally likely, leave it missing and say why in "notes".
+- Every document uploaded here is an invoice the retailer pays, whatever its title says ("Order information", "Order confirmation", "PI", "Quotation"). Ignore the title when choosing document.kind: use "invoice", or "proforma" only when it is printed as a proforma or PI, "revised_invoice" only when it says it revises an earlier invoice, "credit_note" only when it credits money back. Record the printed title in title_as_printed as usual.
+- A cell that holds only a placeholder ("/", "-", "—", "N/A", "none") is not printed: presence "missing", text null.
+- invoice_number is only a number printed as the document's invoice, order or PI number. Never build one from the date, the order or anything else; if none is printed, it is missing.
 - revision is only a revision marker printed apart from the invoice number (for example "Rev. 2", "Revised 2", "V3"). Never copy the invoice number into revision; if no revision is printed, revision is missing.
 - devmoto_sku is a SKU in the retailer's own format if the document prints one; supplier_part_no is the supplier's own code.
 - Do not extract bank, account or payment-instruction details. A deposit or prepayment request is a charge of kind "deposit_request".

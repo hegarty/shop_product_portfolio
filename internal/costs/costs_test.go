@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -152,7 +154,9 @@ func TestApprove_BlocksUntilResolvedAndOnConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := strings.Join(blocking(r.Checks), "\n")
-	for _, want := range []string{"supplier:", "line 1 is not resolved", "line 4 is not resolved"} {
+	// Each unresolved line says what is wrong with it (owner decision B20):
+	// line 1's SKU contradicts its colour, line 4 prints no SKU.
+	for _, want := range []string{"supplier:", `line 1: printed color "Black" does not match the item`, "line 4 has no SKU"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("missing blocking %q in:\n%s", want, b)
 		}
@@ -222,11 +226,16 @@ func TestApprove_BlocksUntilResolvedAndOnConflicts(t *testing.T) {
 			t.Errorf("%s = %d after refused approvals", tb, n)
 		}
 	}
-	// An order confirmation is not approvable until its kind is corrected.
+	// Every upload is an invoice (owner decision B19): a draft the model
+	// read as an order confirmation is reviewed as an invoice, with a note.
 	oc := e.Extracted(extractiontest.RoundedPricesDDP(), "invoice")
 	r, _ = st.Review(ctx, oc)
-	if b := strings.Join(blocking(r.Checks), "\n"); !strings.Contains(b, "kind: a order_confirmation cannot be approved") {
-		t.Errorf("order confirmation approvable:\n%s", b)
+	if b := strings.Join(blocking(r.Checks), "\n"); strings.Contains(b, "kind:") {
+		t.Errorf("an order confirmation still blocks on its kind:\n%s", b)
+	}
+	if r.Draft.Document.Kind != "invoice" || r.KindWas != "order_confirmation" ||
+		!slices.ContainsFunc(r.Checks, func(c extraction.Check) bool { return c.Name == "kind" && c.Severity == extraction.Info }) {
+		t.Errorf("kind %q (was %q), checks %+v", r.Draft.Document.Kind, r.KindWas, r.Checks)
 	}
 }
 
@@ -745,8 +754,10 @@ func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
 	if r.Extraction.ID <= first.Extraction.ID || r.Extraction.ModelID != "other-model" || len(r.Draft.Lines) != 3 {
 		t.Errorf("review not on the new draft: #%d %s, %d lines", r.Extraction.ID, r.Extraction.ModelID, len(r.Draft.Lines))
 	}
-	if len(r.Resolutions.Lines) != 0 {
-		t.Errorf("old line decisions carried over: %v", r.Resolutions.Lines)
+	for i, c := range r.Resolutions.Lines {
+		if c.Auto == "" {
+			t.Errorf("old line decision carried over: line %d %+v", i+1, c)
+		}
 	}
 	if n := testenv.Count(t, e.Pool, "document_extractions"); n != 2 {
 		t.Errorf("extractions: %d, want the old and the new", n)
@@ -778,5 +789,118 @@ func TestReextract_NewDraftWithTheChosenModel(t *testing.T) {
 	}
 	if err := docs.Reextract(ctx, doc, "other-model", harness.Reviewer); !errors.Is(err, documents.ErrNotReextractable) {
 		t.Errorf("re-extracting an approved document: %v", err)
+	}
+}
+
+// TestApprove_OnlyRequiredFieldsBlock (owner decisions B17, B18 and B20,
+// 2026-12-29): lines whose printed SKU names one catalog item are matched
+// without anyone saving them; a missing invoice number, currency and total
+// are filled (the number from the invoice date, incremented per day); a
+// placeholder quantity on an excluded line doesn't block; a stock line
+// without a unit price does.
+func TestApprove_OnlyRequiredFieldsBlock(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st := e.Costs()
+	bare := func(name string) extractiontest.Fixture {
+		f := extractiontest.ApprovableInvoice(name)
+		for _, h := range []string{"invoice_number", "currency", "invoice_total"} {
+			f.Draft.Header[h] = extraction.Missing()
+		}
+		f.Draft.Lines[3]["quantity"] = extractiontest.V("/")
+		return f
+	}
+	doc := e.Extracted(bare("no-number-1"), "invoice")
+	r, err := st.Review(ctx, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if c := r.Resolutions.Lines[i]; c.Disposition != costs.Matched || c.Auto == "" || c.Num != 1 {
+			t.Errorf("line %d not matched automatically: %+v", i+1, c)
+		}
+	}
+	if _, ok := r.Resolutions.Lines[2]; ok {
+		t.Error("a line with no SKU was matched automatically")
+	}
+	for path, want := range map[string]string{"header.invoice_number": "20261103", "header.currency": "USD", "header.invoice_total": "452.6"} {
+		k := strings.TrimPrefix(path, "header.")
+		if r.Filled[path] == "" || r.Draft.Header[k].String() != want || r.Draft.Header[k].Presence != "calculated" {
+			t.Errorf("%s: %q (%s), filled %q", path, r.Draft.Header[k].String(), r.Draft.Header[k].Presence, r.Filled[path])
+		}
+	}
+	if b := strings.Join(blocking(r.Checks), "\n"); strings.Contains(b, "required") || strings.Contains(b, "line 1") || strings.Contains(b, "line 2") {
+		t.Errorf("filled or matched values still block:\n%s", b)
+	}
+	if n := r.BlockingCount(); n != 4 { // supplier, keychain, swatch's line and its quantity
+		t.Errorf("blocking %d:\n%s", n, strings.Join(blocking(r.Checks), "\n"))
+	}
+	// A stock line needs its unit price.
+	noPrice := *r
+	noPrice.Draft.Lines = slices.Clone(r.Draft.Lines)
+	noPrice.Draft.Lines[0] = maps.Clone(r.Draft.Lines[0])
+	noPrice.Draft.Lines[0]["unit_price"] = extraction.Missing()
+	if b := strings.Join(blocking(costs.Evaluate(&noPrice)), "\n"); !strings.Contains(b, "line 1: the unit price is missing") {
+		t.Errorf("missing unit price on a stock line not blocking:\n%s", b)
+	}
+
+	// Three decisions: the supplier, the keychain, the swatch.
+	err = st.Resolve(ctx, costs.ResolveRequest{DocumentID: doc, ExtractionID: r.Extraction.ID, Actor: harness.Reviewer,
+		Supplier: &costs.SupplierChoice{CreateName: "Example Alloy Parts"},
+		Lines: map[int]costs.LineChoice{
+			2: {Disposition: costs.Matched, ItemID: fixtures.ItemKeychn, Num: 10, Den: 1},
+			3: {Disposition: costs.Excluded, Reason: "sample, not stocked"},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ = st.Review(ctx, doc)
+	if r.Blocking() {
+		t.Fatalf("still blocking:\n%s", strings.Join(blocking(r.Checks), "\n"))
+	}
+	inv, _, err := approve(st, r, "only-required-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.Number != "20261103" || inv.Currency != "USD" {
+		t.Errorf("approved as %q %s", inv.Number, inv.Currency)
+	}
+	var methods []string
+	rows, _ := e.Pool.Query(ctx, `SELECT COALESCE(match_method, '') FROM product_portfolio.invoice_lines WHERE invoice_id=$1 AND source='line' ORDER BY position`, inv.ID)
+	for rows.Next() {
+		var m string
+		_ = rows.Scan(&m)
+		methods = append(methods, m)
+	}
+	if strings.Join(methods, ",") != "sku,sku,manual," {
+		t.Errorf("match methods %v", methods)
+	}
+
+	// The second unnumbered invoice of the same day is -1.
+	r2, err := st.Review(ctx, e.Extracted(bare("no-number-2"), "invoice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r2.Draft.Header["invoice_number"].String(); got != "20261103-1" {
+		t.Errorf("second number %q", got)
+	}
+}
+
+// TestNextDateNumber: the bare date first, then -1, -2, … above the
+// highest suffix in use; unrelated numbers are ignored.
+func TestNextDateNumber(t *testing.T) {
+	for _, c := range []struct {
+		taken []string
+		want  string
+	}{
+		{nil, "20261119"},
+		{[]string{"20261119"}, "20261119-1"},
+		{[]string{"20261119", "20261119-1"}, "20261119-2"},
+		{[]string{"20261119-3"}, "20261119-4"},
+		{[]string{"20261119-x", "20261119-0"}, "20261119"},
+	} {
+		if got := costs.NextDateNumber("20261119", c.taken); got != c.want {
+			t.Errorf("%v: %q, want %q", c.taken, got, c.want)
+		}
 	}
 }

@@ -63,3 +63,48 @@ func TidyColours(d Draft, skip func(path string) bool) (Draft, map[string]string
 	d.Lines = lines
 	return d, tidied
 }
+
+// placeholders are cells that print nothing: "/", "-", "N/A"…
+var placeholders = map[string]bool{"/": true, "-": true, "--": true, "—": true, "–": true, "n/a": true, "na": true, "none": true, "nil": true, "null": true, "\\": true}
+
+// IsPlaceholder reports whether a printed value is a placeholder for
+// nothing ("/", "-", "N/A").
+func IsPlaceholder(s string) bool { return placeholders[strings.ToLower(strings.TrimSpace(s))] }
+
+// TidyPlaceholders reads placeholder cells as not printed (owner decision
+// B18, 2026-12-29): a SKU column holding "/" has no SKU. It covers the
+// supplier, header and line fields. Fields the reviewer corrected (skip)
+// are never touched. It returns a new draft and, per path, the value as
+// printed.
+func TidyPlaceholders(d Draft, skip func(path string) bool) (Draft, map[string]string) {
+	tidied := map[string]string{}
+	section := func(prefix string, m map[string]Value) map[string]Value {
+		var out map[string]Value
+		for k, v := range m {
+			path := prefix + k
+			if v.Text == nil || !IsPlaceholder(*v.Text) || (skip != nil && skip(path)) {
+				continue
+			}
+			if out == nil {
+				out = make(map[string]Value, len(m))
+				for k2, v2 := range m {
+					out[k2] = v2
+				}
+			}
+			tidied[path] = *v.Text
+			out[k] = Missing()
+		}
+		if out == nil {
+			return m
+		}
+		return out
+	}
+	d.Supplier = section("supplier.", d.Supplier)
+	d.Header = section("header.", d.Header)
+	lines := make([]map[string]Value, len(d.Lines))
+	for i, l := range d.Lines {
+		lines[i] = section(fmt.Sprintf("lines[%d].", i), l)
+	}
+	d.Lines = lines
+	return d, tidied
+}

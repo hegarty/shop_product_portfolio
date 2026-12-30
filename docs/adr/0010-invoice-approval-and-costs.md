@@ -387,3 +387,45 @@ From the first real order confirmation (42 product lines), at the owner's reques
     line's quantity ("Grey 2" on a line of 10 stays).
   - Applies to documents already extracted, so colour checks against the item use the
     real colour.
+
+## Amendment 2026-12-29: only the required fields block (owner decisions B17–B20)
+From the first real invoice (Jinhua Fengmo, 2026-11-19: 42 lines, no invoice number,
+titled "ORDER INFORMATION"), which showed 44 blocking checks. The owner wants to address
+no more than one to three things per invoice. After this change that invoice needs three:
+line 5 (no SKU) and lines 10–11 (the supplier swapped the Black and Silver SKUs).
+
+- **B17: an invoice with no printed number is numbered by its date.** `YYYYMMDD` from
+  the invoice date (`20261119`). When approved invoices of the tenant already carry it,
+  the next is `-1`, then `-2`, one above the highest suffix in use. It is assigned at
+  review and approval time from approved invoices and stored like a printed number. The
+  value is marked `calculated`, and an info check says it was filled.
+- **B18: only a stock line's required fields block.**
+  - A **matched** line needs its name, SKU (a catalog item), unit price, quantity and
+    line total.
+  - An excluded or charge line needs none of them: its quantity and line-total checks
+    become info.
+  - Header values approval stores but the invoice doesn't print are filled, marked
+    `calculated` and noted as info:
+    - invoice date: the upload date;
+    - currency: USD;
+    - invoice total: the line totals plus charges.
+  - A missing supplier name is a warning; the supplier is chosen on the review page.
+  - Placeholder cells (`/`, `-`, `—`, `N/A`, `none`) are read as not printed,
+    deterministically at read time, never over a reviewer's correction.
+  - **Kept blocking:** a printed total, subtotal or quantity total that doesn't
+    reconcile, and line arithmetic beyond print rounding. A mismatch is how a missed or
+    misread line is caught.
+  - Rounded printed unit prices are one info note per invoice, not one per line.
+- **B19: every upload is an invoice.** The upload page is only used for invoices. The
+  prompt (`prompt-v5`, ADR 0009) ignores the title when choosing the kind. A draft
+  whose kind isn't approvable (`order_confirmation`, `quote`, `other`) is reviewed as an
+  `invoice`, with an info note naming what the model read. A reviewer's correction of
+  the kind is kept.
+- **B20: unambiguous lines are matched without a click.** A line nobody saved is matched
+  when the ladder preselects an item: its printed SKU, or this supplier's approved mapping,
+  names exactly one active catalog item and no color, SKU or mapping conflict contradicts
+  it. Nothing is stored until approval; the line shows "matched by SKU", and approval
+  records the method (`sku` or `mapping`) as before. A line with no SKU, an unknown SKU
+  or a conflict still blocks, and its message says which.
+
+Each rule is listed with where it is enforced in `docs/extraction-rules.md`.

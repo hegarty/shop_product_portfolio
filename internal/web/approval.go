@@ -89,6 +89,7 @@ type lineView struct {
 	Summary     string // the printed line, without the empty fields
 	SKU         string // the SKU input: resolved, else printed, else from an approved mapping
 	SKUSource   string // why it is prefilled
+	Auto        bool   // matched automatically, not saved by anyone (owner decision B20)
 	Pending     bool   // resolved to a SKU the catalog does not have yet
 	ItemRef     string // the matched item (review)
 	ItemLabel   string
@@ -130,10 +131,13 @@ func (s *Server) reviewView(rv *costs.Review) []lineView {
 		itemID := ""
 		if c, ok := rv.Resolutions.Lines[i]; ok {
 			v.Resolved, v.Disposition, v.ChargeKind = &c, c.Disposition, c.ChargeKind
+			if c.Auto != "" {
+				v.Auto, v.SKUSource = true, "matched automatically: "+c.Auto
+			}
 			if c.Disposition == costs.Matched {
 				itemID, v.SKU = c.ItemID, c.SKU
 				if c.Conversion().Valid() {
-					v.Conv, v.ConvSource = c.Conversion().String(), c.ConvSource
+					v.Conv, v.ConvSource = convInput(c.Conversion()), c.ConvSource
 				}
 				v.Pending = c.ItemID == ""
 				v.Conflicts = nil
@@ -586,4 +590,13 @@ func (s *Server) supplierRelationship(w http.ResponseWriter, r *http.Request, se
 	default:
 		s.internal(w, r, sess, err)
 	}
+}
+
+// convInput is a conversion as the reviewer types it: "1" or "10" for
+// whole numbers, "1/2" otherwise.
+func convInput(c costs.Conversion) string {
+	if c.Den == 1 {
+		return fmt.Sprint(c.Num)
+	}
+	return c.String()
 }
