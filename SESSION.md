@@ -5,6 +5,28 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-29** (staging and production run `v20261229-d2941f68915e`: item Sales section from shop_ingestor (ADR 0011 step 4); schema version 6.)
 
+## Only required fields block (2026-12-29, `feat/invoice-rules`, ADR 0010 B17–B20, `prompt-v5`)
+Owner request: no more than one to three things to address per invoice. Document 1
+(Jinhua Fengmo, 2026-11-19, 42 lines, re-extracted by Sonnet 5.6) showed 44 blocking checks.
+- **Read-only production query** (diagnostic pod, deleted with its configmap after): 40
+  of the 42 printed SKUs are live catalog SKUs. Line 5 (LED strobe) prints `/` for both
+  SKUs. Lines 10 and 11 are swapped by the supplier: the Black row prints `…-SV`, the
+  Silver row `…-BK`. Catalog: 584 variants, 580 live.
+- **Built:**
+  - B17: an unnumbered invoice is numbered `YYYYMMDD`, then `-1`, `-2`;
+  - B18: only a stock line's name, SKU, unit price, quantity and line total block.
+    Missing date, currency and total are filled and marked calculated. Placeholders are
+    missing. Reconciliation mismatches still block. One rounding note per invoice;
+  - B19: every upload is an invoice, whatever its title (prompt and review);
+  - B20: a line whose SKU or approved mapping names one item without conflict is matched
+    with no click, shown as "matched by SKU";
+  - unresolved lines say why (no SKU, unknown SKU, the conflict);
+  - the checks heading counts what needs the reviewer;
+  - `docs/extraction-rules.md` lists every rule and where it is enforced.
+- **Expected on document 1 after deploy** (from the query, not yet seen on the page):
+  three blockers, lines 5, 10 and 11.
+- **`make verify`:** pass.
+
 ## Color name alone (2026-12-29, `feat/color-name-only`, ADR 0009 amendment, `prompt-v4`)
 - **Asked for**, on document 1's review: show "Color", and read a color like "Black (black
   pedal)" as "Black". The owner then re-extracts document 1.

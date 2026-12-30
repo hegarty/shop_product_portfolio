@@ -118,7 +118,7 @@ func TestDocuments_UploadReviewCorrectHTTP(t *testing.T) {
 	// and lines not yet resolved) block, as they must before anyone resolves it.
 	_, page = get(t, rv, "/documents/1/verify/content")
 	for _, want := range []string{`data-testid="blocking"`, `data-check="line_arithmetic" data-severity="info"`,
-		"exact unit price 8.6900", `data-check="total" data-severity="passed"`, "Air DDP", "disagrees with the colour column", `data-testid="correct-form"`} {
+		"8.6900", `data-check="total" data-severity="passed"`, "Air DDP", "disagrees with the colour column", `data-testid="correct-form"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("content step missing %q", want)
 		}

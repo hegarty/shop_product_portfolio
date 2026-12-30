@@ -73,7 +73,7 @@ and `document_extractions`, plus audit rows as `system:extract-worker`.
 - The merged output is decoded strictly in Go. Unknown or missing fields and
   out-of-range enums are rejected. With no constrained decoding on the model side, this
   is the only shape guarantee.
-- Drafts store `model_id`, `prompt_version` (`prompt-v4` since 2026-12-29: color is the color name alone; `prompt-v3` since 2026-12-28: revision is only a printed revision marker, never the invoice number again), `schema_version`, and token
+- Drafts store `model_id`, `prompt_version` (`prompt-v5` since 2026-12-29: every upload is an invoice whatever its title, placeholders are missing, no invented invoice number; `prompt-v4` since 2026-12-29: color is the color name alone; `prompt-v3` since 2026-12-28: revision is only a printed revision marker, never the invoice number again), `schema_version`, and token
   counts summed across the section calls.
 - Bank and payment details are not in the schema.
 
@@ -287,3 +287,15 @@ Owner request, from document 1's review, where colors came out as "Black 80" and
   The printed value is shown next to the field, and a reviewer's correction is never
   changed.
 - **The review shows "Color"** (US spelling), as do the conflict messages.
+
+## Amendment 2026-12-29: every upload is an invoice (`prompt-v5`)
+Owner decision B19 (ADR 0010): only invoices are uploaded here. `prompt-v5` adds three
+rules:
+- ignore the title when choosing `document.kind`. Use `invoice`; use `proforma`,
+  `revised_invoice` or `credit_note` only when the document says so;
+- a cell holding only a placeholder (`/`, `-`, `N/A`) is `missing`;
+- never build an invoice number from the date or anything else. A missing number is
+  numbered at approval (B17).
+
+The same three rules are also enforced deterministically at review (ADR 0010), so drafts
+from earlier prompts get them too.

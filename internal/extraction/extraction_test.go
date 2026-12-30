@@ -119,15 +119,15 @@ func TestChecks_RoundedPricesFreightDiscount(t *testing.T) {
 		t.Fatalf("unexpected blocking checks: %+v", cs)
 	}
 	arith := checksBy(cs, "line_arithmetic")
-	if len(arith) != 2 {
-		t.Fatalf("want 2 rounded-price notes, got %+v", arith)
+	if len(arith) != 1 || !strings.Contains(arith[0].Message, "rounded on 2 lines") {
+		t.Fatalf("want one rounded-price note for 2 lines, got %+v", arith)
 	}
 	for _, c := range arith {
 		if c.Severity != extraction.Info {
 			t.Errorf("rounded price should be info: %+v", c)
 		}
 	}
-	if !strings.Contains(arith[0].Message, "exact unit price 8.6900") {
+	if !strings.Contains(arith[0].Message, " 8.6900") {
 		t.Errorf("exact unit price not stated: %s", arith[0].Message)
 	}
 	for _, name := range []string{"total", "quantity_total"} {

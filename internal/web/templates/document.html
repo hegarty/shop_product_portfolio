@@ -73,7 +73,7 @@
 
 {{/* ---------- 3. Invoice content ---------- */}}
 {{if eq $step "content"}}{{with .Review}}{{$rv := .}}{{$open := and $review (not .Invoice) (not .Rejection)}}
-<h2>Checks {{if .Blocking}}<span class="badge warn" data-testid="blocking">needs attention</span>{{else}}<span class="badge" data-testid="no-blocking">no blocking issues</span>{{end}}</h2>
+<h2>Checks {{if .Blocking}}<span class="badge warn" data-testid="blocking">{{.BlockingCount}} {{if eq .BlockingCount 1}}thing needs{{else}}things need{{end}} you</span>{{else}}<span class="badge" data-testid="no-blocking">no blocking issues</span>{{end}}</h2>
 <ul data-testid="checks">{{range .Checks}}{{if ne .Severity "passed"}}
   <li data-testid="check" data-check="{{.Name}}" data-severity="{{.Severity}}"><span class="badge {{if eq .Severity "blocking"}}warn{{end}}">{{.Severity}}</span> {{.Message}}{{if .Path}} <a href="?path={{.Path}}#correct" class="muted">({{.Path}})</a>{{end}}</li>
 {{end}}{{end}}</ul>
@@ -81,7 +81,7 @@
 
 <h2>Document</h2>
 <dl class="grid">{{$d := .Draft}}
-  <dt>Kind</dt><dd data-testid="doc-kind">{{$d.Document.Kind}}{{if index $changed "document.kind"}} ✎{{end}}</dd>
+  <dt>Kind</dt><dd data-testid="doc-kind">{{$d.Document.Kind}}{{if index $changed "document.kind"}} ✎{{end}}{{with $rv.KindWas}} <span class="muted" data-testid="kind-was">(read as {{.}}; every upload is an invoice)</span>{{end}}</dd>
   <dt>Title as printed</dt><dd>{{template "val" (dict "v" $d.Document.TitleAsPrinted "p" "document.title_as_printed" "c" $changed)}}</dd>
 </dl>
 <h2>Header</h2>
@@ -97,7 +97,7 @@
 <div data-testid="lines">{{range $pg.LineViews}}{{$v := .Values}}{{$k := .Index}}{{$lv := .}}
   <section class="line card" data-testid="line" data-line="{{$k}}" data-resolved="{{if .Resolved}}{{.Resolved.Disposition}}{{end}}">
     <h3>Line {{add $k 1}} <span class="muted" data-testid="line-summary">{{with .Summary}}{{.}}{{else}}(no description printed){{end}}</span>
-      {{if .Resolved}}<span class="badge" data-testid="line-saved">saved</span>{{end}}{{if .Pending}} <span class="badge warn" data-testid="pending-sku">SKU not in Shopify yet</span>{{end}}</h3>
+      {{if .Auto}}<span class="badge" data-testid="line-auto">matched by SKU</span>{{else if .Resolved}}<span class="badge" data-testid="line-saved">saved</span>{{end}}{{if .Pending}} <span class="badge warn" data-testid="pending-sku">SKU not in Shopify yet</span>{{end}}</h3>
     {{range .Conflicts}}<p class="error" data-testid="conflict">{{.}}</p>{{end}}
     <fieldset class="disposition"><legend>This line is</legend>{{$disp := .Disposition}}
       {{range $o := list "matched" "excluded" "charge"}}<label><input type="radio" name="d{{$k}}" value="{{$o}}" {{if eq $o $disp}}checked{{end}} {{if not $open}}disabled{{end}} data-testid="disposition-{{$o}}">
@@ -200,7 +200,7 @@
 </table>
 {{if $d.Charges}}<p class="muted">Charges recorded with the invoice (allocated to landed cost in a later milestone): {{range $d.Charges}}{{.Kind}} {{.Amount.String}}; {{end}}</p>{{end}}
 
-<h3>Before saving {{if .Blocking}}<span class="badge warn" data-testid="blocking">needs attention</span>{{else}}<span class="badge" data-testid="no-blocking">ready</span>{{end}}</h3>
+<h3>Before saving {{if .Blocking}}<span class="badge warn" data-testid="blocking">{{.BlockingCount}} {{if eq .BlockingCount 1}}thing needs{{else}}things need{{end}} you</span>{{else}}<span class="badge" data-testid="no-blocking">ready</span>{{end}}</h3>
 <ul data-testid="review-blocking">{{range .Checks}}{{if eq .Severity "blocking"}}
   <li data-testid="check" data-check="{{.Name}}"><span class="badge warn">blocking</span> {{.Message}} <a href="/documents/{{$pg.Doc.ID}}/verify/{{if eq .Name "supplier"}}supplier{{else}}content{{end}}{{with .Path}}?path={{.}}#correct{{end}}">fix</a></li>
 {{end}}{{else}}<li>No checks.</li>{{end}}{{if not .Blocking}}<li class="muted">Every check passes. Saving re-runs them all.</li>{{end}}</ul>

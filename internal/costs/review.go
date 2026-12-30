@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
@@ -54,6 +55,10 @@ type LineChoice struct {
 	// ConvSource is set when the conversion was not entered: ConvInherited
 	// or ConvDefault. Never stored in the resolution.
 	ConvSource string `json:"-"`
+	// Auto says why a line nobody saved is matched: its printed SKU (or
+	// this supplier's approved mapping) names exactly one catalog item and
+	// nothing contradicts it (owner decision B20). Never stored.
+	Auto string `json:"-"`
 }
 
 // Where a conversion that was not entered comes from.
@@ -110,7 +115,10 @@ type Resolutions struct {
 	History  []Resolution // every row, oldest first
 }
 
-var lineTarget = regexp.MustCompile(`^lines\[([0-9]+)\]$`)
+var (
+	lineTarget = regexp.MustCompile(`^lines\[([0-9]+)\]$`)
+	linePath   = regexp.MustCompile(`^lines\[([0-9]+)\]`)
+)
 
 func foldResolutions(rows []Resolution) (Resolutions, error) {
 	out := Resolutions{Lines: map[int]LineChoice{}, History: rows}
@@ -158,9 +166,16 @@ type Review struct {
 	Extraction documents.Extraction
 	Draft      extraction.Draft // effective: extraction + corrections, colours tidied
 	Changed    map[string]bool
-	// Tidied holds, per path, a colour as printed before its quantity was
-	// removed (extraction.TidyColours).
-	Tidied      map[string]string
+	// Tidied holds, per path, a value as printed before it was tidied: a
+	// colour without its quantity (extraction.TidyColours) or a
+	// placeholder read as missing (extraction.TidyPlaceholders).
+	Tidied map[string]string
+	// KindWas is the kind the model read when it was not approvable; every
+	// upload is an invoice (owner decision B19), so the draft says invoice.
+	KindWas string
+	// Filled holds, per header path, why a value that was not printed was
+	// filled in (owner decisions B17 and B18). Not set once approved.
+	Filled      map[string]string
 	Edits       []documents.Edit
 	Resolutions Resolutions
 	// Version identifies exactly what was reviewed (extraction, newest
@@ -188,6 +203,17 @@ func (r *Review) Index() *matching.Index { return r.index }
 
 // Blocking reports whether approval is refused.
 func (r *Review) Blocking() bool { return extraction.HasBlocking(r.Checks) }
+
+// BlockingCount is how many checks the reviewer must clear.
+func (r *Review) BlockingCount() int {
+	n := 0
+	for _, c := range r.Checks {
+		if c.Severity == extraction.Blocking {
+			n++
+		}
+	}
+	return n
+}
 
 // Rejection is a rejected extraction.
 type Rejection struct {
@@ -254,7 +280,16 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 	// Colour cells that carry the quantity ("Black 80" on a line of 80) are
 	// read without it; the printed value stays in Tidied (owner request
 	// 2026-12-29). A reviewer's correction is never tidied.
-	r.Draft, r.Tidied = extraction.TidyColours(r.Draft, func(p string) bool { return r.Changed[p] })
+	corrected := func(p string) bool { return r.Changed[p] }
+	r.Draft, r.Tidied = extraction.TidyColours(r.Draft, corrected)
+	var ph map[string]string
+	r.Draft, ph = extraction.TidyPlaceholders(r.Draft, corrected)
+	maps.Copy(r.Tidied, ph)
+	// Only invoices are uploaded (owner decision B19, 2026-12-29): a title
+	// such as "Order information" never makes one unapprovable.
+	if k := r.Draft.Document.Kind; !slices.Contains(ApprovableKinds, k) && !r.Changed["document.kind"] {
+		r.Draft.Document.Kind, r.KindWas = "invoice", k
+	}
 	rows, err := q.Query(ctx, `SELECT id, target, value, created_by, created_at FROM document_resolutions
 		WHERE tenant_id=$1 AND extraction_id=$2 ORDER BY id`, s.Tenant, r.Extraction.ID)
 	if err != nil {
@@ -325,6 +360,28 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 			}
 		}
 	}
+	r.Suggestions = make([]matching.Suggestion, len(r.Draft.Lines))
+	for i, l := range r.Draft.Lines {
+		r.Suggestions[i] = r.index.Suggest(r.SupplierID, LineOf(l))
+	}
+	open := r.Invoice == nil && r.Rejection == nil
+	// A line nobody saved is matched when the ladder preselects an item:
+	// its printed SKU or this supplier's approved mapping names exactly one
+	// catalog item and nothing contradicts it (owner decision B20). Lines
+	// with no SKU, an unknown SKU or a conflict still need the reviewer.
+	if open {
+		for i, sug := range r.Suggestions {
+			if _, saved := r.Resolutions.Lines[i]; saved || sug.Preselected == nil {
+				continue
+			}
+			p := sug.Preselected
+			c := LineChoice{Disposition: Matched, ItemID: p.ItemID, Auto: p.Reason}
+			if p.Numerator > 0 {
+				c.Num, c.Den, c.ConvSource = p.Numerator, p.Denominator, ConvInherited
+			}
+			r.Resolutions.Lines[i] = c
+		}
+	}
 	// Units per purchase unit (owner decision 2026-12-29, ADR 0010
 	// amendment): a matched line with none uses the conversion last
 	// approved for this supplier and item, else 1, unless the invoice
@@ -340,10 +397,6 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 			c.Num, c.Den, c.ConvSource = 1, 1, ConvDefault
 		}
 		r.Resolutions.Lines[i] = c
-	}
-	r.Suggestions = make([]matching.Suggestion, len(r.Draft.Lines))
-	for i, l := range r.Draft.Lines {
-		r.Suggestions[i] = r.index.Suggest(r.SupplierID, LineOf(l))
 	}
 
 	if r.SupplierID != 0 {
@@ -368,8 +421,93 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 			*x.out = &refs[0]
 		}
 	}
+	if open {
+		if err := s.fill(ctx, q, r); err != nil {
+			return nil, err
+		}
+	}
 	r.Checks = Evaluate(r)
 	return r, nil
+}
+
+// fill supplies the header values approval stores that the invoice did not
+// print (owner decisions B17 and B18, 2026-12-29), so that only a line's
+// name, SKU, unit price, quantity and line total ever need the reviewer:
+//   - invoice date: the upload date;
+//   - currency: the shop currency;
+//   - invoice total: the line totals plus charges, when every one parses;
+//   - invoice number: the invoice date as YYYYMMDD, then -1, -2, … when
+//     approved invoices already carry it.
+//
+// Each filled value is marked calculated and listed in r.Filled.
+func (s *Store) fill(ctx context.Context, q querier, r *Review) error {
+	r.Filled = map[string]string{}
+	h := maps.Clone(r.Draft.Header)
+	set := func(f, v, why string) {
+		h[f] = extraction.Value{Text: &v, Presence: "calculated", Confidence: "high"}
+		r.Filled["header."+f] = why
+	}
+	if h["invoice_date"].Presence == "missing" {
+		set("invoice_date", r.Document.UploadedAt.UTC().Format("2006-01-02"), "no invoice date is printed: the upload date is used")
+	}
+	if h["currency"].Presence == "missing" {
+		set("currency", ShopCurrency, "no currency is printed: "+ShopCurrency+" is used")
+	}
+	if h["invoice_total"].Presence == "missing" {
+		if t, ok := extraction.LinesAndCharges(r.Draft); ok {
+			set("invoice_total", Stored(t), "no invoice total is printed: the line totals plus charges are used")
+		}
+	}
+	if h["invoice_number"].Presence == "missing" {
+		if d, ok := ParseDate(h["invoice_date"].String()); ok {
+			n, err := s.dateNumber(ctx, q, d)
+			if err != nil {
+				return err
+			}
+			set("invoice_number", n, "no invoice number is printed: numbered by the invoice date")
+		}
+	}
+	r.Draft.Header = h
+	return nil
+}
+
+// dateNumber is the next free date-based invoice number (owner decision
+// B17): "20261119", then "20261119-1", "20261119-2", … across every
+// approved invoice of the tenant.
+func (s *Store) dateNumber(ctx context.Context, q querier, d time.Time) (string, error) {
+	base := d.Format("20060102")
+	rows, err := q.Query(ctx, `SELECT supplier_invoice_no FROM invoices
+		WHERE tenant_id=$1 AND (supplier_invoice_no=$2 OR supplier_invoice_no LIKE $2 || '-%')`, s.Tenant, base)
+	if err != nil {
+		return "", err
+	}
+	taken, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", err
+	}
+	return NextDateNumber(base, taken), nil
+}
+
+// NextDateNumber is base when no taken number uses it, else base-N with N
+// one above the highest suffix in use (a bare base counts as 0).
+func NextDateNumber(base string, taken []string) string {
+	next := -1
+	for _, t := range taken {
+		n := 0
+		if t != base {
+			suffix, ok := strings.CutPrefix(t, base+"-")
+			v, err := strconv.Atoi(suffix)
+			if !ok || err != nil || v < 1 {
+				continue
+			}
+			n = v
+		}
+		next = max(next, n+1)
+	}
+	if next < 0 {
+		return base
+	}
+	return fmt.Sprintf("%s-%d", base, max(next, 1))
 }
 
 func (s *Store) invoiceRefs(ctx context.Context, q querier, where string, args ...any) ([]InvoiceRef, error) {
@@ -456,6 +594,14 @@ func Evaluate(r *Review) []extraction.Check {
 		pass("supplier", "supplier resolved")
 	}
 
+	if r.KindWas != "" {
+		out = append(out, extraction.Check{Name: "kind", Severity: extraction.Info, Path: "document.kind",
+			Message: fmt.Sprintf("the model read the title as %q; every upload is an invoice, so it is approved as one (owner decision B19)", strings.ReplaceAll(r.KindWas, "_", " "))})
+	}
+	for _, path := range slices.Sorted(maps.Keys(r.Filled)) {
+		out = append(out, extraction.Check{Name: "filled", Severity: extraction.Info, Path: path,
+			Message: fmt.Sprintf("%s: %s", r.Filled[path], d.Header[strings.TrimPrefix(path, "header.")].String())})
+	}
 	if !slices.Contains(ApprovableKinds, d.Document.Kind) {
 		add("kind", "document.kind", "a %s cannot be approved in this milestone (approvable: %s)", d.Document.Kind, strings.Join(ApprovableKinds, ", "))
 	}
@@ -490,12 +636,33 @@ func Evaluate(r *Review) []extraction.Check {
 		at := fmt.Sprintf("lines[%d]", i)
 		c, ok := res.Lines[i]
 		if !ok {
-			add("line", at, "line %d is not resolved: match it, exclude it or mark it a charge", i+1)
+			var sug matching.Suggestion
+			if i < len(r.Suggestions) {
+				sug = r.Suggestions[i]
+			}
+			switch {
+			case len(sug.Conflicts) > 0:
+				add("line", at, "line %d: %s: choose the item, exclude the line or mark it a charge", i+1, strings.Join(sug.Conflicts, "; "))
+			case l["devmoto_sku"].Presence == "missing" && l["supplier_part_no"].Presence == "missing":
+				add("line", at, "line %d has no SKU: enter the DevMoto SKU, exclude the line or mark it a charge", i+1)
+			case l["devmoto_sku"].Presence != "missing":
+				add("line", at, "line %d: SKU %s is not in the Shopify catalog: enter the right SKU, exclude the line or mark it a charge", i+1, l["devmoto_sku"].String())
+			default:
+				add("line", at, "line %d is not resolved: match it, exclude it or mark it a charge", i+1)
+			}
 			continue
 		}
 		resolved++
 		if c.Disposition != Matched {
 			continue
+		}
+		// The fields a stock line needs (owner decision B18); everything
+		// else may stay blank.
+		if l["description"].Presence == "missing" {
+			add("line", at+".description", "line %d: the name is missing", i+1)
+		}
+		if _, _, ok := extraction.ParseAmount(l["unit_price"].String()); !ok {
+			add("line", at+".unit_price", "line %d: the unit price is missing or not a number", i+1)
 		}
 		if q, ok := Quantity(l["quantity"].String()); !ok || q.Sign() <= 0 {
 			add("line", at+".quantity", "line %d: a matched line needs a quantity above zero", i+1)
@@ -544,6 +711,22 @@ func Evaluate(r *Review) []extraction.Check {
 			add("credit", "", "invoice #%d does not exist", t.CreditsInvoiceID)
 		case c.SupplierID != r.SupplierID:
 			add("credit", "", "invoice #%d is from another supplier", c.ID)
+		}
+	}
+	// A line that is excluded or a charge is not stock: its quantity and
+	// unit price are not needed (owner decision B18).
+	for i := range out {
+		if out[i].Severity != extraction.Blocking || !strings.HasPrefix(out[i].Path, "lines[") {
+			continue
+		}
+		m := linePath.FindStringSubmatch(out[i].Path)
+		if m == nil || (out[i].Name != "line_quantity" && out[i].Name != "line_total") {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		if c, ok := res.Lines[n]; ok && c.Disposition != Matched {
+			out[i].Severity = extraction.Info
+			out[i].Message += " (not stock, so not needed)"
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return rank(out[i].Severity) < rank(out[j].Severity) })

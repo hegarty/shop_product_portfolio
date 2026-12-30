@@ -99,8 +99,11 @@ func Run(d Draft) []Check {
 			add("required", Blocking, "header."+f, "%s is missing", f)
 		}
 	}
+	// Only line name, SKU, unit price, quantity and line total block a line
+	// (owner decision B18). The supplier is chosen on the review page, so a
+	// name that is not printed is a warning.
 	if d.Supplier["name"].Presence == "missing" {
-		add("required", Blocking, "supplier.name", "supplier name is missing")
+		add("required", Warning, "supplier.name", "supplier name is not printed: choose the supplier")
 	}
 	if len(d.Lines) == 0 {
 		add("required", Blocking, "", "no lines were extracted")
@@ -126,6 +129,9 @@ func Run(d Draft) []Check {
 	sumLines := new(big.Rat)
 	sumQty := new(big.Rat)
 	linesOK, qtyOK := true, true
+	// Rounded printed prices are one note for the whole invoice, not one
+	// per line (owner request 2026-12-29: few things to read per invoice).
+	var rounded []string
 	for i, l := range d.Lines {
 		at := fmt.Sprintf("lines[%d]", i)
 		total, _, totalOK := ParseAmount(l["line_total"].String())
@@ -159,12 +165,20 @@ func Run(d Draft) []Check {
 		tol := new(big.Rat).Mul(halfUnit, qty)
 		if new(big.Rat).Abs(diff).Cmp(tol) <= 0 {
 			unit := new(big.Rat).Quo(total, qty)
-			add("line_arithmetic", Info, at+".line_total", "line %d: printed unit price is rounded; line total %s is authoritative (exact unit price %s)",
-				i+1, fmtRat(total), unit.FloatString(4))
+			rounded = append(rounded, fmt.Sprintf("line %d %s", i+1, unit.FloatString(4)))
 		} else {
 			add("line_arithmetic", Blocking, at+".line_total", "line %d: %s × %s = %s, but the line total is %s",
 				i+1, qty.FloatString(2), price.FloatString(priceDP), fmtRat(expected), fmtRat(total))
 		}
+	}
+
+	if len(rounded) > 0 {
+		noun := "lines"
+		if len(rounded) == 1 {
+			noun = "line"
+		}
+		add("line_arithmetic", Info, "", "printed unit price is rounded on %d %s; the line totals are authoritative, so the exact unit prices are used (%s)",
+			len(rounded), noun, strings.Join(rounded, ", "))
 	}
 
 	if v := d.Header["printed_total_quantity"]; v.Presence != "missing" && qtyOK && len(d.Lines) > 0 {
@@ -253,4 +267,32 @@ func SameIdentifier(a, b string) bool {
 	}
 	ka := key(a)
 	return ka != "" && ka == key(b)
+}
+
+// LinesAndCharges is what the invoice total should be: the line totals plus
+// the charges (a deposit request is not a charge; a discount reduces it
+// whichever sign is printed). ok=false when any amount does not parse.
+func LinesAndCharges(d Draft) (*big.Rat, bool) {
+	sum := new(big.Rat)
+	for _, l := range d.Lines {
+		t, _, ok := ParseAmount(l["line_total"].String())
+		if !ok {
+			return nil, false
+		}
+		sum.Add(sum, t)
+	}
+	for _, c := range d.Charges {
+		if c.Kind == "deposit_request" {
+			continue
+		}
+		a, _, ok := ParseAmount(c.Amount.String())
+		if !ok {
+			return nil, false
+		}
+		if c.Kind == "discount" {
+			a = new(big.Rat).Neg(new(big.Rat).Abs(a))
+		}
+		sum.Add(sum, a)
+	}
+	return sum, len(d.Lines) > 0
 }
