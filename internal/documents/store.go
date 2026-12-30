@@ -23,6 +23,7 @@ var (
 	ErrNotRetryable        = errors.New("only a failed extraction can be retried")
 	ErrNoExtraction        = errors.New("this document has no extraction to correct yet")
 	ErrNotReextractable    = errors.New("only a document that is not approved and not being extracted can be re-extracted")
+	ErrModelNotAllowed     = errors.New("choose one of the configured extraction models")
 )
 
 // WorkerActor is the audit actor for the extraction worker.
@@ -259,13 +260,17 @@ func (s *Store) Retry(ctx context.Context, id int64, actor string) error {
 	return tx.Commit(ctx)
 }
 
-// Reextract queues a new extraction of a document with model (one of the
-// allowed models; the caller checks the list). The existing extractions,
+// Reextract queues a new extraction of a document with model, which must be
+// one of allowed (the configured extraction models; ErrModelNotAllowed
+// otherwise, checked before the document is looked up). The existing extractions,
 // their corrections and line decisions are kept and not carried over: the
 // review moves to the new draft once it is stored. Refused while the
 // document is queued or being extracted, and once it is approved (costs
 // are then changed by correction, ADR 0010).
-func (s *Store) Reextract(ctx context.Context, id int64, model, actor string) error {
+func (s *Store) Reextract(ctx context.Context, id int64, model string, allowed []string, actor string) error {
+	if !slices.Contains(allowed, model) {
+		return ErrModelNotAllowed
+	}
 	if strings.TrimSpace(model) == "" {
 		return ErrInvalid
 	}

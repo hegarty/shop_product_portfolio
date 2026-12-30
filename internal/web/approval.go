@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"fmt"
-	"math/big"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -12,8 +11,6 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
 	"github.com/hegarty/shop_product_portfolio/internal/documents"
-	"github.com/hegarty/shop_product_portfolio/internal/economics"
-	"github.com/hegarty/shop_product_portfolio/internal/extraction"
 	"github.com/hegarty/shop_product_portfolio/internal/matching"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 )
@@ -44,199 +41,10 @@ func (s *Server) supplierRelationshipRoutes() []Route {
 	}
 }
 
-// itemRef is how a form names an item: its current SKU, or "id:<n>" for an
-// item without one.
-func itemRef(it matching.Item) string {
-	if it.SKU != "" {
-		return it.SKU
-	}
-	return "id:" + num(it.ID)
-}
-
-func itemLabel(it matching.Item) string {
-	l := it.ProductTitle
-	if it.VariantTitle != "" && it.VariantTitle != "Default Title" {
-		l += " — " + it.VariantTitle
-	}
-	if it.Removed {
-		l += " (removed)"
-	}
-	return l
-}
-
-// lineField is one value the invoice content form asks for. Shown is what
-// the input holds when rendered; a submitted value that differs from it is
-// stored as a correction to this invoice line only.
-type lineField struct {
-	Name, Label string
-	Shown       string
-	Source      string // "printed", "corrected", "catalog" or "" (missing)
-}
-
-// formFields are the line values the form shows as inputs; the rest stay
-// under "all fields" (and the correction form).
-var formFields = []struct{ Name, Label string }{
-	{"supplier_part_no", "Supplier part no."}, {"description", "Description"}, {"color", "Color"},
-	{"quantity", "Quantity"}, {"unit_of_measure", "Unit"}, {"unit_price", "Unit price"}, {"line_total", "Line total"},
-}
-
-// lineView is one draft line on the invoice content form and the review.
-type lineView struct {
-	Index       int
-	Values      map[string]extraction.Value
-	Resolved    *costs.LineChoice
-	Conflicts   []string
-	Summary     string // the printed line, without the empty fields
-	SKU         string // the SKU input: resolved, else printed, else from an approved mapping
-	SKUSource   string // why it is prefilled
-	Auto        bool   // matched automatically, not saved by anyone (owner decision B20)
-	Pending     bool   // resolved to a SKU the catalog does not have yet
-	ItemRef     string // the matched item (review)
-	ItemLabel   string
-	Conv        string // resolved, else inherited from the supplier's mapping, else 1 unless the invoice states a pack
-	ConvSource  string
-	Disposition string // resolved, else "matched"
-	ChargeKind  string
-	Fields      []lineField
-	Preview     string // review: the unit cost approval would record (USD, 4 dp)
-}
-
-// itemColor is the item's Color option, as Shopify reports it.
-func itemColor(it matching.Item) string {
-	for name, v := range it.Options {
-		if n := strings.ToLower(name); n == "color" || n == "colour" {
-			return v
-		}
-	}
-	return ""
-}
-
-func (s *Server) reviewView(rv *costs.Review) []lineView {
-	ix := rv.Index()
-	out := make([]lineView, len(rv.Draft.Lines))
-	for i, l := range rv.Draft.Lines {
-		sug := rv.Suggestions[i]
-		v := lineView{Index: i, Values: l, Disposition: costs.Matched, Conflicts: sug.Conflicts}
-		var parts []string
-		for _, f := range []string{"supplier_part_no", "devmoto_sku", "description"} {
-			if t := l[f].String(); t != "" {
-				parts = append(parts, t)
-			}
-		}
-		if c := l["color"].String(); c != "" && !strings.Contains(strings.ToLower(l["description"].String()), strings.ToLower(c)) {
-			parts = append(parts, c)
-		}
-		v.Summary = strings.Join(parts, " · ")
-
-		itemID := ""
-		if c, ok := rv.Resolutions.Lines[i]; ok {
-			v.Resolved, v.Disposition, v.ChargeKind = &c, c.Disposition, c.ChargeKind
-			if c.Auto != "" {
-				v.Auto, v.SKUSource = true, "matched automatically: "+c.Auto
-			}
-			if c.Disposition == costs.Matched {
-				itemID, v.SKU = c.ItemID, c.SKU
-				if c.Conversion().Valid() {
-					v.Conv, v.ConvSource = convInput(c.Conversion()), c.ConvSource
-				}
-				v.Pending = c.ItemID == ""
-				v.Conflicts = nil
-				if c.ItemID != "" {
-					v.Conflicts = ix.Conflicts(c.ItemID, costs.LineOf(l))
-				}
-			}
-		}
-		if v.Resolved == nil {
-			if t := l["devmoto_sku"].String(); t != "" {
-				v.SKU, v.SKUSource = t, "printed on the invoice"
-			}
-			if p := sug.Preselected; p != nil {
-				itemID = p.ItemID
-				if p.Method == matching.MethodMapping {
-					v.SKUSource = "from your approved match for this supplier"
-				}
-				if p.Numerator > 0 {
-					v.Conv, v.ConvSource = costs.Conversion{Num: p.Numerator, Den: p.Denominator}.String(), "from your approved match"
-				}
-			}
-		}
-		it, haveItem := ix.Item(itemID)
-		if haveItem {
-			v.ItemRef, v.ItemLabel = itemRef(it), itemLabel(it)
-			if v.SKU == "" || v.SKUSource != "" {
-				v.SKU = itemRef(it)
-			}
-			if v.Conv == "" && rv.SupplierID != 0 {
-				if m, ok := ix.ItemMapping(rv.SupplierID, itemID); ok {
-					v.Conv, v.ConvSource = costs.Conversion{Num: m.Numerator, Den: m.Denominator}.String(), "last approved for this supplier"
-				}
-			}
-		} else if v.Pending {
-			v.ItemRef = v.SKU
-		}
-		if v.Conv == "" && v.Disposition == costs.Matched && !costs.PackStated(l) {
-			v.Conv, v.ConvSource = "1", costs.ConvDefault
-		}
-		for _, f := range formFields {
-			lf := lineField{Name: f.Name, Label: f.Label}
-			if val := l[f.Name]; val.Presence != "missing" {
-				lf.Shown, lf.Source = val.String(), "printed"
-				path := fmt.Sprintf("lines[%d].%s", i, f.Name)
-				if rv.Changed[path] {
-					lf.Source = "corrected"
-				} else if was, ok := rv.Tidied[path]; ok {
-					lf.Source = "printed as “" + was + "”, quantity removed"
-				}
-			} else if haveItem {
-				switch f.Name {
-				case "description":
-					lf.Shown, lf.Source = itemLabel(it), "catalog"
-				case "color":
-					if c := itemColor(it); c != "" {
-						lf.Shown, lf.Source = c, "catalog"
-					}
-				}
-			}
-			v.Fields = append(v.Fields, lf)
-		}
-		v.Preview = previewCost(rv, i)
-		out[i] = v
-	}
-	return out
-}
-
-// previewCost is the unit cost approving line i would record, or "" when
-// it cannot be computed yet (unmatched, unparseable, or no rate).
-func previewCost(rv *costs.Review, i int) string {
-	c, ok := rv.Resolutions.Lines[i]
-	if !ok || c.Disposition != costs.Matched || !c.Conversion().Valid() {
-		return ""
-	}
-	l := rv.Draft.Lines[i]
-	qty, okQ := costs.Quantity(l["quantity"].String())
-	total, okT := costs.Amount(l["line_total"].String())
-	if !okQ || !okT || qty.Sign() <= 0 {
-		return ""
-	}
-	var fx *big.Rat
-	if cur, _ := costs.Currency(rv.Draft.Header["currency"].String()); cur != costs.ShopCurrency {
-		r, ok := costs.Amount(rv.Resolutions.Terms.FXRate)
-		if !ok || r.Sign() <= 0 {
-			return "needs an exchange rate"
-		}
-		fx = r
-	}
-	u, err := costs.UnitCost(total, fx, costs.InventoryQty(qty, c.Conversion()))
-	if err != nil {
-		return ""
-	}
-	return economics.Format(u, 4)
-}
-
 // reviewData adds the M3 review state to the document page.
 func (s *Server) reviewData(r *http.Request, sess *auth.Session, rv *costs.Review, data map[string]any) error {
 	data["Review"] = rv
-	data["LineViews"] = s.reviewView(rv)
+	data["LineViews"] = rv.Lines() // the view model lives in costs (Review.Lines)
 	data["CanApprove"] = sess.Operator.Can(auth.CostApprove)
 	data["ApproveKey"] = newKey()
 	data["Dispositions"] = []string{costs.Matched, costs.Excluded, costs.Charge}
@@ -339,13 +147,7 @@ func (s *Server) resolveErr(w http.ResponseWriter, r *http.Request, sess *auth.S
 	case errors.Is(err, documents.ErrNotFound):
 		s.fail(w, r, sess, http.StatusNotFound, "Document not found.")
 	case errors.As(err, &blocked):
-		n := 0
-		for _, c := range blocked.Checks {
-			if c.Severity == extraction.Blocking {
-				n++
-			}
-		}
-		backTo(w, r, id, "aerror", fmt.Sprintf("Not approved: %d blocking check(s) remain; see Checks.", n))
+		backTo(w, r, id, "aerror", fmt.Sprintf("Not approved: %d blocking check(s) remain; see Checks.", blocked.Blocking()))
 	case errors.Is(err, costs.ErrInvalid), errors.Is(err, costs.ErrStale), errors.Is(err, costs.ErrAlreadyApproved),
 		errors.Is(err, costs.ErrRejected), errors.Is(err, costs.ErrIdempotencyMismatch), errors.Is(err, documents.ErrNoExtraction):
 		backTo(w, r, id, "aerror", err.Error())
@@ -391,7 +193,7 @@ func (s *Server) documentLines(w http.ResponseWriter, r *http.Request, sess *aut
 	var edits []costs.LineEdit
 	for i := range rv.Draft.Lines {
 		k := strconv.Itoa(i)
-		for _, f := range formFields {
+		for _, f := range costs.FormFields {
 			vals, posted := r.PostForm[f.Name+k]
 			if !posted || len(vals) == 0 {
 				continue
@@ -413,9 +215,9 @@ func (s *Server) documentLines(w http.ResponseWriter, r *http.Request, sess *aut
 			if sku == "" {
 				continue
 			}
-			item, err := lookupItem(ix, sku)
+			item, err := ix.Lookup(sku)
 			switch {
-			case errors.Is(err, errNoSuchSKU):
+			case errors.Is(err, matching.ErrNoSuchSKU):
 				c.SKU = sku // not in the catalog yet: saved, approval waits for the sync
 			case err != nil:
 				backTo(w, r, id, "aerror", fmt.Sprintf("Line %d: %v", i+1, err))
@@ -436,31 +238,6 @@ func (s *Server) documentLines(w http.ResponseWriter, r *http.Request, sess *aut
 	}
 	s.resolveErr(w, r, sess, id, s.Costs.Resolve(r.Context(), costs.ResolveRequest{
 		DocumentID: id, ExtractionID: formInt(r, "extraction_id"), Lines: lines, Edits: edits, Actor: sess.Operator.ID}))
-}
-
-// errNoSuchSKU: no active catalog item has the SKU (yet).
-var errNoSuchSKU = errors.New("no active item has that SKU")
-
-// lookupItem reads an item reference typed by a reviewer: a current SKU,
-// or id:<n> for an item without one.
-func lookupItem(ix *matching.Index, ref string) (string, error) {
-	ref = strings.TrimSpace(ref)
-	if n, ok := strings.CutPrefix(ref, "id:"); ok {
-		if gid, ok := toGID("InventoryItem", n); ok {
-			if _, found := ix.Item(gid); found {
-				return gid, nil
-			}
-		}
-		return "", errors.New("no inventory item with that ID")
-	}
-	switch ids := ix.ByCurrentSKU(ref); len(ids) {
-	case 1:
-		return ids[0], nil
-	case 0:
-		return "", errNoSuchSKU
-	default:
-		return "", fmt.Errorf("SKU %q names %d items; use id:<number>", ref, len(ids))
-	}
 }
 
 func (s *Server) documentTerms(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
@@ -519,7 +296,7 @@ func (s *Server) costCorrect(w http.ResponseWriter, r *http.Request, sess *auth.
 			s.resolveErr(w, r, sess, doc, err)
 			return
 		}
-		if req.ItemID, err = lookupItem(rv.Index(), ref); err != nil {
+		if req.ItemID, err = rv.Index().Lookup(ref); err != nil {
 			backTo(w, r, doc, "aerror", err.Error())
 			return
 		}
@@ -590,13 +367,4 @@ func (s *Server) supplierRelationship(w http.ResponseWriter, r *http.Request, se
 	default:
 		s.internal(w, r, sess, err)
 	}
-}
-
-// convInput is a conversion as the reviewer types it: "1" or "10" for
-// whole numbers, "1/2" otherwise.
-func convInput(c costs.Conversion) string {
-	if c.Den == 1 {
-		return fmt.Sprint(c.Num)
-	}
-	return c.String()
 }

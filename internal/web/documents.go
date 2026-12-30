@@ -232,15 +232,9 @@ func (s *Server) documentReextract(w http.ResponseWriter, r *http.Request, sess 
 		return
 	}
 	model := strings.TrimSpace(r.PostFormValue("model"))
-	allowed := false
-	for _, m := range s.ExtractionModels {
-		allowed = allowed || m == model
-	}
-	if !allowed {
+	switch err := s.Documents.Reextract(r.Context(), id, model, s.ExtractionModels, sess.Operator.ID); {
+	case errors.Is(err, documents.ErrModelNotAllowed):
 		s.fail(w, r, sess, http.StatusBadRequest, "Choose one of the configured extraction models.")
-		return
-	}
-	switch err := s.Documents.Reextract(r.Context(), id, model, sess.Operator.ID); {
 	case errors.Is(err, documents.ErrNotFound):
 		s.fail(w, r, sess, http.StatusNotFound, "Document not found.")
 	case errors.Is(err, documents.ErrNotReextractable):
@@ -285,59 +279,13 @@ func (s *Server) documentCorrect(w http.ResponseWriter, r *http.Request, sess *a
 		back("Reload the page and try again.")
 		return
 	}
-	x, err := s.Documents.LatestExtraction(r.Context(), id)
-	if errors.Is(err, documents.ErrNoExtraction) {
-		back(err.Error())
-		return
-	} else if err != nil {
-		s.internal(w, r, sess, err)
-		return
-	}
-	draft, err := extraction.Decode(x.Raw)
-	if err != nil {
-		s.internal(w, r, sess, err)
-		return
-	}
-	edits, err := s.Documents.Edits(r.Context(), x.ID)
-	if err != nil {
-		s.internal(w, r, sess, err)
-		return
-	}
-	var cs []extraction.Correction
-	for _, e := range edits {
-		cs = append(cs, extraction.Correction{Path: e.Path, NewValue: e.NewValue})
-	}
-	eff, _, err := extraction.Apply(draft, cs)
-	if err != nil {
-		s.internal(w, r, sess, err)
-		return
-	}
-	pathStr := strings.TrimSpace(r.PostFormValue("path"))
-	p, err := extraction.ParsePath(pathStr, eff)
-	if err != nil {
-		back(err.Error())
-		return
-	}
-	var newVal *string
-	if v := strings.TrimSpace(r.PostFormValue("value")); v != "" {
-		newVal = &v
-	}
-	// The value it replaces is the effective one (after earlier corrections).
-	var oldVal *string
-	if old := eff.Get(p); old != "" {
-		oldVal = &old
-	}
-	// Validate the value against the schema before storing it.
-	if err := eff.Set(p, newVal); err != nil {
-		back(err.Error())
-		return
-	}
-	err = s.Documents.AddEdit(r.Context(), documents.EditRequest{
-		DocumentID: id, ExtractionID: xid, Path: p.String(), OldValue: oldVal, NewValue: newVal,
+	err = extraction.Correct(r.Context(), s.Documents, extraction.CorrectRequest{
+		DocumentID: id, ExtractionID: xid, Path: r.PostFormValue("path"), Value: r.PostFormValue("value"),
 		Reason: r.PostFormValue("reason"), Actor: sess.Operator.ID,
 	})
+	var bad *extraction.CorrectionError
 	switch {
-	case errors.Is(err, documents.ErrInvalid), errors.Is(err, documents.ErrNoExtraction):
+	case errors.As(err, &bad), errors.Is(err, documents.ErrInvalid), errors.Is(err, documents.ErrNoExtraction):
 		back(err.Error())
 	case err != nil:
 		s.internal(w, r, sess, err)

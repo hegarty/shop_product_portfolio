@@ -85,6 +85,16 @@ func PackStated(l map[string]extraction.Value) bool {
 	return packUnits[u]
 }
 
+// defaultConversion is a matched line's conversion when neither the
+// reviewer nor an approved mapping gives one: 1 per purchase unit, unless
+// the invoice states a pack (then the reviewer must enter it).
+func defaultConversion(l map[string]extraction.Value) (Conversion, bool) {
+	if PackStated(l) {
+		return Conversion{}, false
+	}
+	return Conversion{Num: 1, Den: 1}, true
+}
+
 // Conversion of a matched line.
 func (l LineChoice) Conversion() Conversion { return Conversion{Num: l.Num, Den: l.Den} }
 
@@ -205,9 +215,11 @@ func (r *Review) Index() *matching.Index { return r.index }
 func (r *Review) Blocking() bool { return extraction.HasBlocking(r.Checks) }
 
 // BlockingCount is how many checks the reviewer must clear.
-func (r *Review) BlockingCount() int {
+func (r *Review) BlockingCount() int { return countBlocking(r.Checks) }
+
+func countBlocking(cs []extraction.Check) int {
 	n := 0
-	for _, c := range r.Checks {
+	for _, c := range cs {
 		if c.Severity == extraction.Blocking {
 			n++
 		}
@@ -393,8 +405,8 @@ func (s *Store) load(ctx context.Context, q querier, docID int64) (*Review, erro
 		}
 		if m, ok := r.index.ItemMapping(r.SupplierID, c.ItemID); ok && c.ItemID != "" && m.Numerator > 0 {
 			c.Num, c.Den, c.ConvSource = m.Numerator, m.Denominator, ConvInherited
-		} else if !PackStated(r.Draft.Lines[i]) {
-			c.Num, c.Den, c.ConvSource = 1, 1, ConvDefault
+		} else if d, ok := defaultConversion(r.Draft.Lines[i]); ok {
+			c.Num, c.Den, c.ConvSource = d.Num, d.Den, ConvDefault
 		}
 		r.Resolutions.Lines[i] = c
 	}
