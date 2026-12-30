@@ -214,7 +214,69 @@ func (s *Store) bySHA(ctx context.Context, sha string) (Document, error) {
 
 // List returns the newest documents first.
 func (s *Store) List(ctx context.Context, limit int) ([]Document, error) {
-	rows, err := s.Pool.Query(ctx, selectDocument+` WHERE d.tenant_id=$1 ORDER BY d.uploaded_at DESC, d.id DESC LIMIT $2`, s.Tenant, limit)
+	return s.list(ctx, DocumentFilter{}, nil, limit)
+}
+
+// MaxPage is the most documents Page returns at once.
+const MaxPage = 200
+
+// Statuses are the operator statuses a list can be filtered by (what
+// Document.Status returns), each with the job state it is.
+var Statuses = map[string]string{
+	"queued":            `j.status='queued' AND j.attempts=0`,
+	"retrying":          `j.status='queued' AND j.attempts>0`,
+	"extracting":        `j.status='running'`,
+	"extracted":         `j.status='succeeded'`,
+	"manual entry":      `j.status='failed' AND EXISTS (SELECT 1 FROM document_extractions x WHERE x.document_id=d.id)`,
+	"extraction failed": `j.status='failed' AND NOT EXISTS (SELECT 1 FROM document_extractions x WHERE x.document_id=d.id)`,
+}
+
+// DocumentFilter narrows the documents list.
+type DocumentFilter struct {
+	// Status keeps the documents whose Status() is this; "" keeps all.
+	Status string
+}
+
+// DocumentCursor is the position after a document in the list order
+// (newest upload first, then the higher ID).
+type DocumentCursor struct {
+	UploadedAt time.Time
+	ID         int64
+}
+
+// Page returns up to limit documents matching f after the cursor (nil
+// for the first page), newest first, and the cursor of the next page
+// (nil on the last). Paging is by key, not offset, so an upload between
+// pages neither repeats nor skips a document. limit is 1 to MaxPage; an
+// unknown status is ErrInvalid.
+func (s *Store) Page(ctx context.Context, f DocumentFilter, after *DocumentCursor, limit int) ([]Document, *DocumentCursor, error) {
+	if limit < 1 || limit > MaxPage {
+		return nil, nil, ErrInvalid
+	}
+	out, err := s.list(ctx, f, after, limit+1)
+	if err != nil || len(out) <= limit {
+		return out, nil, err
+	}
+	out = out[:limit]
+	last := out[limit-1]
+	return out, &DocumentCursor{UploadedAt: last.UploadedAt, ID: last.ID}, nil
+}
+
+func (s *Store) list(ctx context.Context, f DocumentFilter, after *DocumentCursor, limit int) ([]Document, error) {
+	where, args := ` WHERE d.tenant_id=$1`, []any{s.Tenant}
+	if f.Status != "" {
+		cond, ok := Statuses[f.Status]
+		if !ok {
+			return nil, ErrInvalid
+		}
+		where += ` AND ` + cond
+	}
+	if after != nil {
+		args = append(args, after.UploadedAt, after.ID)
+		where += fmt.Sprintf(` AND (d.uploaded_at, d.id) < ($%d, $%d)`, len(args)-1, len(args))
+	}
+	args = append(args, limit)
+	rows, err := s.Pool.Query(ctx, selectDocument+where+fmt.Sprintf(` ORDER BY d.uploaded_at DESC, d.id DESC LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -73,22 +74,75 @@ func (r *Reader) ListProductsFiltered(ctx context.Context, f ProductFilter, page
 	if page < 1 {
 		page = 1
 	}
-	where := `p.tenant_id=$1`
-	if f.MissingCost {
-		where += ` AND EXISTS (SELECT 1 FROM catalog_variants v WHERE v.tenant_id=p.tenant_id AND v.product_id=p.product_id AND v.removed_at IS NULL AND NOT ` + currentCost + `)`
-	}
-	if f.SupplierID != 0 {
-		where += ` AND EXISTS (SELECT 1 FROM catalog_variants v JOIN supplier_item_relationships sr ON sr.tenant_id=v.tenant_id AND sr.inventory_item_id=v.inventory_item_id
-			WHERE v.tenant_id=p.tenant_id AND v.product_id=p.product_id AND sr.effective_to IS NULL AND sr.supplier_id=$4)`
-	}
+	q := r.productQuery(f)
 	var total int
-	if err := r.Pool.QueryRow(ctx, `SELECT count(*) FROM catalog_products p WHERE `+strings.ReplaceAll(where, "$4", "$2"), countArgs(r.Tenant, f)...).Scan(&total); err != nil {
+	if err := r.Pool.QueryRow(ctx, `SELECT count(*) FROM catalog_products p WHERE `+q.where, q.args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	args := []any{r.Tenant, size, (page - 1) * size}
-	if f.SupplierID != 0 {
-		args = append(args, f.SupplierID)
+	out, err := r.products(ctx, q, size, (page-1)*size)
+	return out, total, err
+}
+
+// MaxPage is the most products ProductsAfter returns at once.
+const MaxPage = 200
+
+// ErrInvalid is a page size out of range.
+var ErrInvalid = errors.New("catalog: invalid page request")
+
+// ProductCursor is the position after a product in the list order (title
+// ignoring case, then product ID): the last row's Title and ID.
+type ProductCursor struct{ Title, ID string }
+
+// ProductsAfter returns up to limit products matching f after the cursor
+// (nil for the first page), in the list order, and the cursor of the next
+// page (nil on the last). Paging is by key, not offset, so a product
+// added or removed between pages neither repeats nor skips another. limit
+// is 1 to MaxPage.
+func (r *Reader) ProductsAfter(ctx context.Context, f ProductFilter, after *ProductCursor, limit int) ([]ProductRow, *ProductCursor, error) {
+	if limit < 1 || limit > MaxPage {
+		return nil, nil, ErrInvalid
 	}
+	q := r.productQuery(f)
+	if after != nil {
+		q.where += fmt.Sprintf(` AND (lower(p.title), p.product_id) > (lower(%s), %s)`, q.arg(after.Title), q.arg(after.ID))
+	}
+	out, err := r.products(ctx, q, limit+1, 0)
+	if err != nil || len(out) <= limit {
+		return out, nil, err
+	}
+	out = out[:limit]
+	last := out[limit-1]
+	return out, &ProductCursor{Title: last.Title, ID: last.ID}, nil
+}
+
+// productQuery is a products WHERE clause and its arguments.
+type productQuery struct {
+	where string
+	args  []any
+}
+
+// arg adds an argument and returns its placeholder.
+func (q *productQuery) arg(v any) string {
+	q.args = append(q.args, v)
+	return fmt.Sprintf("$%d", len(q.args))
+}
+
+func (r *Reader) productQuery(f ProductFilter) productQuery {
+	q := productQuery{}
+	q.where = `p.tenant_id=` + q.arg(r.Tenant)
+	if f.MissingCost {
+		q.where += ` AND EXISTS (SELECT 1 FROM catalog_variants v WHERE v.tenant_id=p.tenant_id AND v.product_id=p.product_id AND v.removed_at IS NULL AND NOT ` + currentCost + `)`
+	}
+	if f.SupplierID != 0 {
+		q.where += ` AND EXISTS (SELECT 1 FROM catalog_variants v JOIN supplier_item_relationships sr ON sr.tenant_id=v.tenant_id AND sr.inventory_item_id=v.inventory_item_id
+			WHERE v.tenant_id=p.tenant_id AND v.product_id=p.product_id AND sr.effective_to IS NULL AND sr.supplier_id=` + q.arg(f.SupplierID) + `)`
+	}
+	return q
+}
+
+// products runs q in the list order.
+func (r *Reader) products(ctx context.Context, q productQuery, limit, offset int) ([]ProductRow, error) {
+	lim, off := q.arg(limit), q.arg(offset)
 	rows, err := r.Pool.Query(ctx, `SELECT p.product_id, p.title, p.vendor, p.status, p.removed_at IS NOT NULL,
 		count(v.variant_id) FILTER (WHERE v.removed_at IS NULL),
 		COALESCE(array_agg(COALESCE(v.sku,'') ORDER BY v.position) FILTER (WHERE v.removed_at IS NULL), '{}'),
@@ -102,14 +156,14 @@ func (r *Reader) ListProductsFiltered(ctx context.Context, f ProductFilter, page
 			JOIN catalog_variants sv ON sv.tenant_id=sr.tenant_id AND sv.inventory_item_id=sr.inventory_item_id
 			WHERE sv.tenant_id=p.tenant_id AND sv.product_id=p.product_id AND sr.preferred AND sr.effective_to IS NULL), '{}')
 		FROM catalog_products p LEFT JOIN catalog_variants v ON v.tenant_id=p.tenant_id AND v.product_id=p.product_id
-		WHERE `+where+`
+		WHERE `+q.where+`
 		GROUP BY p.tenant_id, p.product_id
 		ORDER BY lower(p.title), p.product_id
-		LIMIT $2 OFFSET $3`, args...)
+		LIMIT `+lim+` OFFSET `+off, q.args...)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ProductRow, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ProductRow, error) {
 		var p ProductRow
 		var kitName *bool
 		err := row.Scan(&p.ID, &p.Title, &p.Vendor, &p.Status, &p.Removed, &p.VariantCount, &p.SKUs, &p.HasComposition, &kitName,
@@ -117,14 +171,6 @@ func (r *Reader) ListProductsFiltered(ctx context.Context, f ProductFilter, page
 		p.KitByName = kitName != nil && *kitName
 		return p, err
 	})
-	return out, total, err
-}
-
-func countArgs(tenant string, f ProductFilter) []any {
-	if f.SupplierID != 0 {
-		return []any{tenant, f.SupplierID}
-	}
-	return []any{tenant}
 }
 
 // PricePoint is one recorded price/Shopify-cost observation (ADR 0010).
