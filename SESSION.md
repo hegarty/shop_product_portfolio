@@ -5,6 +5,31 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
 
+## ADR 0012 accepted: a JSON API and an app front end (2026-12-31; docs only)
+Source: `shop_docs/docs/plans/api-and-app-frontend.md`, section 8 step 1 and section 9.1.
+- **Owner decisions D1–D12, all as recommended** (2026-12-31), recorded in
+  [ADR 0012](docs/adr/0012-json-api-and-app-front-end.md):
+  - D1 `Idempotency-Key` on every API `POST`, `api_idempotency` for writes without a key;
+  - D2 `If-Match` with the review version on API review writes and approval;
+  - D3 job run ids and history;
+  - D4 read-only machine clients, none until a named consumer;
+  - D5 12 h absolute sessions;
+  - D6 sync status read-only;
+  - D7 the document stays a download;
+  - D8 today's tokens, owner sign-off on the design page;
+  - D9 `web/` in this repo;
+  - D10 go-rod;
+  - D11 Node in `make verify` (`verify-go` for Go-only work);
+  - D12 `net/http` + `oapi-codegen` + `kin-openapi`.
+- **Matrix:** section K (K1–K10) reserved for the API and the app, one row per check the
+  steps will add; they name no tests yet. New row G3.
+- **New test:** `TestADRs_IndexedWithStatus` (every ADR is in the README index and has a
+  status line).
+- **Next:** step 5, the API skeleton behind `API_ENABLED`.
+- **Confirmed against production (2026-12-31):** `STOCK_LOCATION` = `NJ Warehouse` matches
+  a real Shopify location (a read-only query through `catalog.ActiveVariants` found it).
+- **`make verify`:** pass.
+
 ## API step 4: keyset paging for products and documents (2026-12-30, no behavior change; not deployed)
 Source: `shop_docs/docs/plans/api-and-app-frontend.md`, section 2.3 and section 8 step 4.
 Step 3 merged as #66. No ADR.
@@ -253,7 +278,7 @@ Option 1 from ADR 0011 (extend and deploy the ingestor). All merged; the ingesto
   - The pages state the location. An unknown name counts nothing and lists the real location names.
   - Set in eks-prod-gitops for staging and production with the promotion.
 - **Tests:** row J2. **`make verify` (2026-12-28): PASS**; golangci-lint: 0 issues.
-- **Rollout (`v20261228-c7eae8d74beb`):** staging eks-prod-gitops#39 (healthz/readyz 200, Keycloak postdeploy 22/22); production #40 (live-smoke all ok, no error logs, promoted tag present). Both log `item stock location` = `NJ Warehouse`. Not yet confirmed against Shopify: that the name matches a real location (the pages would show the notice if not).
+- **Rollout (`v20261228-c7eae8d74beb`):** staging eks-prod-gitops#39 (healthz/readyz 200, Keycloak postdeploy 22/22); production #40 (live-smoke all ok, no error logs, promoted tag present). Both log `item stock location` = `NJ Warehouse`. Confirmed 2026-12-31 that the name matches a real Shopify location.
 - **Item names (#51)** are in production as `v20261228-3df3efcbd433` (staging eks-prod-gitops#37 with postdeploy 22/22; production #38 with live-smoke all ok).
 
 ## Item names (2026-12-28, `feat/item-names`, ADR 0011 amendment J4)

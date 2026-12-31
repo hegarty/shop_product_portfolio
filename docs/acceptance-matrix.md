@@ -71,6 +71,24 @@ and an update to `AllowedOperatorWrites` in `internal/web/surface_test.go`.
 | F1 | Clean install, upgrade from previous release, full rollback round trip, concurrent migrators, coexistence with other services' bookkeeping; migration 0005 backfills supplier links as relationships | `TestMigrations_CleanInstall`, `TestMigrations_UpgradeFromPreviousRelease`, `TestMigrations_ConcurrentMigrators`, `TestMigrations_CoexistsWithOtherServices`, `TestMigrations_0005BackfillsSupplierLinks` | integration |
 | G1 | CI runs the same suite as `make verify`; the matrix names only real tests | `TestCI_MatchesMakeVerify`, `TestAcceptanceMatrix_ReferencesRealTests` | repo check |
 | G2 | Image runs as a numeric non-root UID, so Kubernetes `runAsNonRoot` can verify it | `TestDockerfile_NumericUser` | repo check |
+| G3 | Every ADR in `docs/adr/` is listed in its README index and has a status line | `TestADRs_IndexedWithStatus` | repo check |
+
+### K: JSON API and app front end (ADR 0012), reserved
+Each row is filled with its tests by the step that builds it. Until then the row names no
+test, so the matrix check has nothing to verify for it.
+
+| # | Requirement | Checks | Kind |
+|---|---|---|---|
+| K1 | The spec matches the route table (method, path, `x-permission`, `x-workflow`); generated Go and TypeScript code is current; the spec lint rejects `type: number` and an operation without `x-permission` or a write without `x-workflow`; every API response validates against the spec | reserved: step 5 | contract |
+| K2 | `GET /api/v1/session` returns the operator, roles, permissions, `expiresAt` and the CSRF token; no session is a 401 problem, never a redirect; no CORS headers on any response; the API is off unless `API_ENABLED` | reserved: step 5 | HTTP |
+| K3 | Errors are RFC 9457 problems with a stable `code`; each typed domain error maps to one code | reserved: step 5 | unit, HTTP |
+| K4 | Read-only API (products, inventory items, items, sales, guideline, reservations, suppliers, sync status): cost fields only with `finance:read` (absent, never null); cursor paging; unknown filter or sort is a 400; reads write nothing | reserved: step 6 | contract, HTTP |
+| K5 | Authorization matrix: one row per role and endpoint (403 or 2xx); CSRF missing or wrong; cross-origin refused; a bearer token on a write is 403; cookie and bearer together are 400 | reserved: steps 5–6 | HTTP |
+| K6 | Every API write is in `AllowedAPIWrites`, naming a workflow of `AllowedOperatorWrites` with the same permission | reserved: step 5 | HTTP |
+| K7 | Idempotency (D1): `Idempotency-Key` required on every API `POST` (428); a replay returns the stored response; the same key with another body is 422 | reserved: steps 8–9 | integration, HTTP |
+| K8 | Extraction jobs (D3): one id per run, run history, progress by section group, 202 with `Location` | reserved: steps 8–9 | integration, HTTP |
+| K9 | Review concurrency (D2): the review ETag is its version; a stale `If-Match` is 412, a missing one 428; concurrent approvals write exactly one invoice; a blocked approval is 422 with its checks | reserved: steps 10–11 | integration, HTTP |
+| K10 | The app under `/app/`: served under the unchanged CSP with no violation on any route; hashed assets immutable, `index.html` no-store; sign-in and session-expiry handling; version banner; axe finds no violation | reserved: step 7 | browser, unit |
 
 ## Outside the deterministic suite
 
