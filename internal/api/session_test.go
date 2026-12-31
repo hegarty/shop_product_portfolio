@@ -16,9 +16,16 @@ import (
 
 func TestMain(m *testing.M) { os.Exit(testenv.Main(m)) }
 
+// reply is a read response: the body is already read and closed.
+type reply struct {
+	StatusCode int
+	Header     http.Header
+}
+
 // call sends a request to the API, checks the response against the spec
-// and that no CORS header is ever set, and returns the response and body.
-func call(t *testing.T, c *http.Client, base, method, path string, header http.Header) (*http.Response, []byte) {
+// and that no CORS header is ever set, and returns its status, headers and
+// body.
+func call(t *testing.T, c *http.Client, base, method, path string, header http.Header) (reply, []byte) {
 	t.Helper()
 	req, err := http.NewRequest(method, base+path, nil)
 	if err != nil {
@@ -41,10 +48,10 @@ func call(t *testing.T, c *http.Client, base, method, path string, header http.H
 	if res.StatusCode != http.StatusMisdirectedRequest { // the host check answers before the API
 		validate(t, base, req, res, body)
 	}
-	return res, body
+	return reply{res.StatusCode, res.Header}, body
 }
 
-func problem(t *testing.T, res *http.Response, body []byte, status int, code string) {
+func problem(t *testing.T, res reply, body []byte, status int, code string) {
 	t.Helper()
 	var p api.Problem
 	if res.StatusCode != status || res.Header.Get("Content-Type") != "application/problem+json" || json.Unmarshal(body, &p) != nil ||
