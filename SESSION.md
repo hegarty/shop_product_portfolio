@@ -5,6 +5,31 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
 
+## API step 4: keyset paging for products and documents (2026-12-30, no behavior change; not deployed)
+Source: `shop_docs/docs/plans/api-and-app-frontend.md`, section 2.3 and section 8 step 4.
+Step 3 merged as #66. No ADR.
+- **`catalog.Reader.ProductsAfter(ctx, filter, after, limit)`:** pages in the list order,
+  `lower(title)` then product ID, by key: `(lower(p.title), p.product_id) > (…)`. It
+  returns the next `ProductCursor{Title, ID}`, or nil on the last page.
+  - `ListProductsFiltered` and `ProductsAfter` share one query builder, so the filters
+    (`MissingCost`, `SupplierID`) and the row are the same. The catalog page keeps page
+    and offset.
+- **`documents.Store.Page(ctx, filter, after, limit)`:** newest first, then the higher ID,
+  by key. It returns the next `DocumentCursor{UploadedAt, ID}`.
+  - `DocumentFilter.Status` filters by the operator status `Document.Status()` shows;
+    `documents.Statuses` maps each to its job state. An unknown status is `ErrInvalid`.
+  - `List(limit)` (the documents page, 200) runs the same query with no cursor.
+- **Limits:** 1 to `MaxPage` (200) in both, else `ErrInvalid`. Encoding the cursor as an
+  opaque string is the API's (step 5).
+- **Unchanged:** routes, `AllowedOperatorWrites`, page output. No HTTP or browser test
+  changed.
+- **New tests (integration):** `TestProductsAfter_KeysetMatchesListOrder` (titles that
+  differ only in case; products synced between pages),
+  `TestDocumentsPage_KeysetOrderFilterAndConcurrentUploads` (ties on upload time; uploads
+  between pages; status filter). Mapped to A2.
+- **`make verify`:** pass. `golangci-lint` is not installed locally, so CI's lint job
+  checks it.
+
 ## API step 3: valuation, items and sales roll-ups moved into the domain (2026-12-30, no behavior change; not deployed)
 Source: `shop_docs/docs/plans/api-and-app-frontend.md`, section 8 step 3. Step 2 merged
 as #65. No ADR.

@@ -11,7 +11,7 @@ and an update to `AllowedOperatorWrites` in `internal/web/surface_test.go`.
 | # | Requirement | Checks | Kind |
 |---|---|---|---|
 | A1 | Import and browse a catalog with a standalone SKU, a multi-variant product and a kit whose composition comes from an authoritative fixture | `TestSync_ImportCatalog`, `TestBrowser_CatalogBrowseAndDetail` | integration, browser |
-| A2 | Catalog pagination and detail navigation | `TestBrowser_CatalogBrowseAndDetail` | browser |
+| A2 | Catalog pagination and detail navigation; keyset pages of products and documents (for the API) follow the list order (products by title ignoring case then ID, documents newest first then ID), with no repeats or gaps when rows are added between pages, with the list filters and a documents status filter; a limit outside 1–200 or an unknown status is refused | `TestBrowser_CatalogBrowseAndDetail`, `TestProductsAfter_KeysetMatchesListOrder`, `TestDocumentsPage_KeysetOrderFilterAndConcurrentUploads` | browser, integration |
 | A3 | Kit components show SKUs and quantities, stay separate from variants; unresolvable components and missing feeds show as unavailable | `TestSync_ImportCatalog`, `TestSync_NoCompositionFeed`, `TestBrowser_CatalogBrowseAndDetail` | integration, browser |
 | A4 | Re-import is stable (no new rows, same identities) | `TestSync_ReimportIsStable` | integration |
 | A5 | Title and SKU changes keep identity; SKU history recorded | `TestSync_TitleAndSKUChangeKeepIdentity` | integration |
