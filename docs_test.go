@@ -94,3 +94,30 @@ func TestDockerfile_NumericUser(t *testing.T) {
 		t.Fatalf("final USER %q must be a numeric non-zero UID[:GID] so runAsNonRoot can verify it", last)
 	}
 }
+
+// TestADRs_IndexedWithStatus: every ADR is linked from docs/adr/README.md
+// and says where it stands on a **Status:** line, so a decision cannot be
+// added or left half-recorded without anyone seeing it in the index.
+func TestADRs_IndexedWithStatus(t *testing.T) {
+	index, err := os.ReadFile("docs/adr/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("docs/adr/[0-9][0-9][0-9][0-9]-*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no ADRs found: %v", err)
+	}
+	for _, f := range files {
+		name := filepath.Base(f)
+		if !strings.Contains(string(index), "]("+name+")") {
+			t.Errorf("%s is not linked from docs/adr/README.md", name)
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !regexp.MustCompile(`(?m)^\*\*Status:\*\* (Proposed|Accepted|Superseded)`).Match(b) {
+			t.Errorf("%s has no **Status:** line starting Proposed, Accepted or Superseded", name)
+		}
+	}
+}
