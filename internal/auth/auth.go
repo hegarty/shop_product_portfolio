@@ -274,6 +274,9 @@ type Session struct {
 	// Issuer is set for OIDC sessions: users are identified by (Issuer,
 	// Operator.ID = the token's subject).
 	Issuer string
+	// Expires is when the session ends; zero when it does not
+	// (single-operator mode).
+	Expires time.Time
 }
 
 // FromRequest validates the session cookie. The operator must still exist
@@ -305,7 +308,7 @@ func (a *Authenticator) FromRequest(r *http.Request) (Session, bool) {
 	if !ok {
 		return Session{}, false
 	}
-	return Session{Operator: o, CSRF: s.CSRF}, true
+	return Session{Operator: o, CSRF: s.CSRF, Expires: time.Unix(s.Expires, 0)}, true
 }
 
 // ValidCSRF checks a submitted form token against the session.

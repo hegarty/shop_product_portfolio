@@ -5,6 +5,45 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
 
+## API step 5: the API skeleton (2026-12-31; off unless `API_ENABLED=true`; not deployed)
+Source: ADR 0012 and the plan's section 8 step 5.
+- **`api/openapi.yaml`** (OpenAPI 3.1, hand-written): `GET /session`, the `Problem`,
+  `Decimal` and `Money` schemas. Each operation carries `x-permission` (and, for a write,
+  `x-workflow`).
+- **Generation:** `internal/api/api.gen.go` from `oapi-codegen` v2.9.0 (`std-http`,
+  strict server, models), committed. It's a `go tool` in `go.mod`; regenerate with
+  `go generate ./internal/api`.
+- **`internal/api`:**
+  - `Routes()` lists each operation with its permission and workflow;
+  - `GetSession` returns the operator, roles, permissions, `expiresAt` and the CSRF token;
+  - `WriteProblem` and `Classify` map each typed domain error to one RFC 9457 code.
+- **`internal/web`:**
+  - API routes join the route table as `Route{API: true}`, so the host check, sign-in and
+    permission apply;
+  - API failures are problems, and no session is a 401, not a redirect;
+  - `Handler()` refuses an API route that isn't GET until the CSRF-header path lands with
+    the first write (step 9).
+- **`auth.Session.Expires`:** from the signed cookie and the OIDC session store. It's
+  zero in single-operator mode.
+- **`API_ENABLED`** (`runtime.Config.APIEnabled`): off by default, so production is
+  unchanged until eks-prod-gitops sets it. The harness turns it on.
+- **Dependencies:** `oapi-codegen` v2.9.0 (tool and codegen library), `kin-openapi`
+  v0.154.0 (spec loading and response validation in tests), `oapi-codegen/runtime`
+  v1.10.1, `go.yaml.in/yaml/v4` (tests).
+- **Deferred:**
+  - the TypeScript client, to step 7, when `web/` exists;
+  - bearer tokens for machine clients, to step 6 with the read-only API (K5);
+  - `X-App-Version`, to step 7 with the version banner.
+- **New tests:**
+  - `TestAPI_SpecMatchesRoutes`, `TestAPI_SpecLint`, `TestAPI_GeneratedCodeIsCurrent`;
+  - `TestAPI_Session`, which validates every response against the spec;
+  - `TestClassify_EveryDomainErrorHasOneCode`;
+  - `TestRoutes_MutationSurface` gains `AllowedAPIWrites` (empty) and the API-off check,
+    and the reads-don't-write test includes `/api/v1/session`.
+
+  Matrix K1, K2, K3 and K6 are filled.
+- **`make verify`:** pass.
+
 ## ADR 0012 accepted: a JSON API and an app front end (2026-12-31; docs only)
 Source: `shop_docs/docs/plans/api-and-app-frontend.md`, section 8 step 1 and section 9.1.
 - **Owner decisions D1–D12, all as recommended** (2026-12-31), recorded in

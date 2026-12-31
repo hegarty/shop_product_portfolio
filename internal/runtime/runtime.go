@@ -55,6 +55,9 @@ type Config struct {
 	// Financial documents (docs/adr/0009). FinanceEnabled serves the
 	// document routes; DocumentsBucket is the S3 bucket (ADR-0020).
 	FinanceEnabled bool
+	// APIEnabled serves the JSON API under /api/v1 (API_ENABLED=true,
+	// ADR 0012); off by default.
+	APIEnabled bool
 	// StockLocation is the Shopify location the item pages total stock
 	// for (ADR 0011 J5); "" means all locations.
 	StockLocation   string
@@ -95,6 +98,7 @@ func Load(needShopify, needOperators bool) (Config, error) {
 		OTelEndpoint:        l.StringDefault("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 		SyncIntervalMinutes: l.IntDefault("SYNC_INTERVAL_MINUTES", 15),
 		FinanceEnabled:      os.Getenv("FINANCE_ENABLED") == "true",
+		APIEnabled:          os.Getenv("API_ENABLED") == "true",
 		StockLocation:       strings.TrimSpace(os.Getenv("STOCK_LOCATION")),
 		DocumentsBucket:     l.StringDefault("DOCUMENTS_BUCKET", ""),
 		AWSRegion:           l.StringDefault("AWS_REGION", ""),

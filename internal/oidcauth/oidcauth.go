@@ -358,6 +358,7 @@ func toSession(s Stored) auth.Session {
 		Operator: auth.Operator{ID: s.Subject, Name: s.Name, Roles: s.Roles},
 		CSRF:     s.CSRF,
 		Issuer:   s.Issuer,
+		Expires:  s.ExpiresAt,
 	}
 }
 
