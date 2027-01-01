@@ -1,6 +1,7 @@
 package sales_test
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -11,6 +12,10 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/sales/salestest"
 	"github.com/hegarty/shop_product_portfolio/internal/testenv"
 )
+
+// TestMain stops the shared embedded Postgres when the package's tests
+// end; without it each run left one running.
+func TestMain(m *testing.M) { os.Exit(testenv.Main(m)) }
 
 // TestItemSales_UnitsNetSalesMonthsAndChannels (ADR 0011 step 4): an
 // item's sales are its lines whose variant's current SKU, or for a variant

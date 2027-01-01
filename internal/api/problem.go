@@ -91,6 +91,13 @@ var domainErrors = []mapped{
 // whether its message may be shown. Wrapped errors resolve to what they
 // wrap.
 func Classify(err error) (status int, code string, show bool) {
+	var pe *problemError
+	if errors.As(err, &pe) {
+		return pe.status, pe.code, true
+	}
+	if errors.Is(err, errBadCursor) {
+		return http.StatusBadRequest, "invalid_cursor", true
+	}
 	var blocked *costs.BlockedError
 	var correction *extraction.CorrectionError
 	var ambiguous *matching.AmbiguousSKUError

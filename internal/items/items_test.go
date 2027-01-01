@@ -46,6 +46,11 @@ func TestGroupVariants_TotalsAndLoose(t *testing.T) {
 	if l := Sorted(groups); len(l) != 1 || l[0] != g {
 		t.Errorf("sorted: %v", l)
 	}
+	for q, want := range map[string]bool{"": true, "peg": true, "foot": true, "ub-sv": true, "  LBX  ": true, "brake": false} {
+		if g.Matches(q) != want {
+			t.Errorf("Matches(%q) = %v", q, !want)
+		}
+	}
 }
 
 // TestApplyCosts_ValueRangeAndMargin: the precedence per variant (an
