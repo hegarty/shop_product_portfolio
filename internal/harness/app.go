@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/hegarty/shop_product_portfolio/internal/api"
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/operators"
 	"github.com/hegarty/shop_product_portfolio/internal/reservations"
@@ -100,6 +101,7 @@ func (e *Env) start(a *auth.Authenticator) *App {
 		Sales:         &sales.Reader{Pool: e.Pool, Tenant: Tenant},
 		// The fake's model first (the default), and one other.
 		ExtractionModels: []string{"fake-model", "other-model"},
+		API:              &api.Server{Now: e.Clock.Now, Log: slog.New(slog.NewJSONHandler(io.Discard, nil))},
 	}
 	h, err := srv.Handler()
 	if err != nil {

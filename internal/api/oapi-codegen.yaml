@@ -1,0 +1,11 @@
+# Code generation for api/openapi.yaml (ADR 0012, D12). Regenerate with
+# `go generate ./internal/api`; TestAPI_GeneratedCodeIsCurrent fails when
+# the committed code differs.
+package: api
+output: api.gen.go
+generate:
+  std-http-server: true
+  strict-server: true
+  models: true
+output-options:
+  skip-prune: true

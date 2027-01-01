@@ -1,0 +1,119 @@
+openapi: 3.1.0
+info:
+  title: Product Portfolio API
+  version: 0.1.0
+  description: |
+    Product Portfolio's operator workflows and reads as JSON (ADR 0012).
+    This file is the source of truth: the Go server code in internal/api is
+    generated from it, and the tests check it against the route table.
+
+    Every operation records the permission it needs (x-permission) and,
+    for a write, the operator workflow it is (x-workflow, one of
+    AllowedOperatorWrites). Money and quantities are decimal strings, never
+    JSON numbers. Errors are RFC 9457 problems.
+servers:
+  - url: /api/v1
+paths:
+  /session:
+    get:
+      operationId: getSession
+      summary: The signed-in operator, their permissions, when the session ends and its CSRF token.
+      x-permission: catalog:read
+      responses:
+        "200":
+          description: The current session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Problem:
+      description: An RFC 9457 problem.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Session:
+      type: object
+      additionalProperties: false
+      required: [operator, roles, permissions, csrfToken]
+      properties:
+        operator:
+          $ref: "#/components/schemas/Operator"
+        roles:
+          description: The operator's roles, as of sign-in.
+          type: array
+          items:
+            type: string
+        permissions:
+          description: What the roles allow, sorted.
+          type: array
+          items:
+            type: string
+        expiresAt:
+          description: When the session ends (RFC 3339, UTC). Absent when it does not (single-operator mode).
+          type: string
+          format: date-time
+        csrfToken:
+          description: Sent as X-CSRF-Token on every write.
+          type: string
+    Operator:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          description: Recorded in audit events.
+          type: string
+        name:
+          type: string
+    Problem:
+      description: RFC 9457 problem details, with a stable code.
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          description: Stable and machine-readable, for example stale_review or blocked.
+          type: string
+        errors:
+          description: Field validation errors.
+          type: array
+          items:
+            type: object
+            required: [pointer, message]
+            properties:
+              pointer:
+                type: string
+              message:
+                type: string
+    Decimal:
+      description: An exact decimal, as a string. Never a JSON number.
+      type: string
+      pattern: ^-?\d+(\.\d+)?$
+    Money:
+      type: object
+      additionalProperties: false
+      required: [amount, currency]
+      properties:
+        amount:
+          $ref: "#/components/schemas/Decimal"
+        currency:
+          description: ISO 4217.
+          type: string
+          pattern: ^[A-Z]{3}$

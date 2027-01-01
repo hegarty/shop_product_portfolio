@@ -15,6 +15,7 @@ import (
 	"github.com/hegarty/shop_platform/otelx"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hegarty/shop_product_portfolio/internal/api"
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
@@ -114,6 +115,10 @@ func run() error {
 		srv.FinanceEnabled = true
 		srv.ExtractionModels = cfg.ExtractionModels
 		log.Info("financial documents enabled", "bucket", cfg.DocumentsBucket, "extraction_models", cfg.ExtractionModels)
+	}
+	if cfg.APIEnabled {
+		srv.API = &api.Server{Now: time.Now, Log: log}
+		log.Info("json api enabled", "prefix", api.Prefix)
 	}
 	h, err := srv.Handler()
 	if err != nil {

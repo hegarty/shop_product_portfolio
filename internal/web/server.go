@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hegarty/shop_product_portfolio/internal/api"
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
@@ -76,6 +77,9 @@ type Server struct {
 	// Sales reads shop_ingestor's order tables for the item pages (ADR 0011
 	// step 4), read-only; nil shows no sales source.
 	Sales *sales.Reader
+	// API is the JSON API under /api/v1 (ADR 0012), served through this
+	// route table; nil leaves it off (API_ENABLED).
+	API *api.Server
 
 	pages map[string]*template.Template
 }
@@ -98,7 +102,10 @@ type Route struct {
 	Write           Write
 	Workflow        string // for WriteOperator routes: which workflow
 	MaxBody         int64  // request body limit (uploads); default net/http's
-	handle          func(w http.ResponseWriter, r *http.Request, s *auth.Session)
+	// API marks a JSON API route (ADR 0012): failures are RFC 9457
+	// problems, and a request without a session is a 401, not a redirect.
+	API    bool
+	handle func(w http.ResponseWriter, r *http.Request, s *auth.Session)
 }
 
 // Routes is the complete HTTP surface.
@@ -144,7 +151,23 @@ func (s *Server) Routes() []Route {
 		{Method: "POST", Pattern: "/suppliers", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierCreate},
 		{Method: "GET", Pattern: "/suppliers/{id}", Perm: auth.CatalogRead, handle: s.supplierDetail},
 		{Method: "POST", Pattern: "/suppliers/{id}/items", Perm: auth.SupplierWrite, Write: WriteOperator, Workflow: "supplier", handle: s.supplierAttach},
-	}...), append(s.documentRoutes(), s.supplierRelationshipRoutes()...)...)
+	}...), append(append(s.documentRoutes(), s.supplierRelationshipRoutes()...), s.apiRoutes()...)...)
+}
+
+// apiRoutes are the JSON API's operations, when it is on.
+func (s *Server) apiRoutes() []Route {
+	if s.API == nil {
+		return nil
+	}
+	var out []Route
+	for _, a := range s.API.Routes() {
+		rt := Route{Method: a.Method, Pattern: a.Pattern, Perm: a.Perm, Workflow: a.Workflow, API: true, handle: a.Handle}
+		if a.Workflow != "" {
+			rt.Write = WriteOperator
+		}
+		out = append(out, rt)
+	}
+	return out
 }
 
 // Handler builds the HTTP handler.
@@ -160,6 +183,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	for _, rt := range s.Routes() {
+		// API writes need the CSRF header check, which arrives with the
+		// first one (plan step 9); until then the API serves only reads.
+		if rt.API && rt.Method != http.MethodGet {
+			return nil, fmt.Errorf("api route %s %s: only GET is served yet", rt.Method, rt.Pattern)
+		}
 		mux.Handle(rt.Method+" "+rt.Pattern, s.wrap(rt))
 	}
 	formAction := "'self'"
@@ -197,10 +225,25 @@ func (s *Server) wrap(rt Route) http.Handler {
 		// DNS rebinding (a web page re-pointing its own hostname at the
 		// port-forward). Probes are public routes and use the pod IP.
 		if !s.allowedHost(r.Host) {
+			if rt.API {
+				api.WriteProblem(w, r, http.StatusMisdirectedRequest, "unknown_host", "")
+				return
+			}
 			http.Error(w, "unknown host", http.StatusMisdirectedRequest)
 			return
 		}
 		sess, ok := s.Auth.FromRequest(r)
+		if rt.API {
+			switch {
+			case !ok:
+				api.WriteProblem(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to use the API.")
+			case !sess.Operator.Can(rt.Perm):
+				api.WriteProblem(w, r, http.StatusForbidden, "forbidden", "Your role does not allow this; it needs "+string(rt.Perm)+".")
+			default:
+				rt.handle(w, r, &sess)
+			}
+			return
+		}
 		if !ok {
 			if r.Method == http.MethodGet {
 				http.Redirect(w, r, s.Auth.LoginPath()+"?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)

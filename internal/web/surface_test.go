@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/hegarty/shop_product_portfolio/internal/api"
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/extraction/extractiontest"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
@@ -51,6 +52,13 @@ var AllowedOperatorWrites = map[string]string{
 	"POST /cost-records/{id}/correct":    "cost-correction",
 }
 
+// AllowedAPIWrites is the JSON API's write surface (ADR 0012): each API
+// write route and the workflow of AllowedOperatorWrites it is, with that
+// workflow's permission. An API write cannot exist outside the enumerated
+// workflows; naming a new workflow here needs an ADR. Empty until the
+// first API write (plan step 9).
+var AllowedAPIWrites = map[string]string{}
+
 // writePerms is the permission each workflow's routes require.
 var writePerms = map[string]auth.Permission{
 	"reserve-sku": auth.SKUReserve, "supplier": auth.SupplierWrite,
@@ -81,9 +89,33 @@ var allTables = []string{"sync_runs", "catalog_locations", "catalog_products", "
 	"supplier_item_relationships", "supplier_sku_mappings", "catalog_price_history"}
 
 func TestRoutes_MutationSurface(t *testing.T) {
-	got := map[string]string{}
-	for _, rt := range (&web.Server{FinanceEnabled: true}).Routes() {
+	got, gotAPI := map[string]string{}, map[string]string{}
+	workflows := map[string]bool{}
+	for _, wf := range AllowedOperatorWrites {
+		workflows[wf] = true
+	}
+	for _, rt := range (&web.Server{FinanceEnabled: true, API: &api.Server{}}).Routes() {
 		key := rt.Method + " " + rt.Pattern
+		if rt.API != strings.HasPrefix(rt.Pattern, api.Prefix+"/") {
+			t.Errorf("%s: API routes are exactly those under %s", key, api.Prefix)
+		}
+		if rt.API {
+			if rt.Public {
+				t.Errorf("%s: an API route is public", key)
+			}
+			if rt.Write == web.WriteOperator {
+				gotAPI[key] = rt.Workflow
+				if !workflows[rt.Workflow] {
+					t.Errorf("%s names workflow %q, which is not an operator write workflow", key, rt.Workflow)
+				}
+				if want := writePerms[rt.Workflow]; rt.Perm != want {
+					t.Errorf("%s (workflow %s) requires %q, want %q", key, rt.Workflow, rt.Perm, want)
+				}
+			} else if rt.Method != "GET" {
+				t.Errorf("%s is not GET but is not declared as a write", key)
+			}
+			continue
+		}
 		switch {
 		case rt.Write == web.WriteOperator:
 			got[key] = rt.Workflow
@@ -99,6 +131,15 @@ func TestRoutes_MutationSurface(t *testing.T) {
 	}
 	if fmt.Sprint(sorted(got)) != fmt.Sprint(sorted(AllowedOperatorWrites)) {
 		t.Fatalf("operator write surface = %v, want exactly %v", got, AllowedOperatorWrites)
+	}
+	if fmt.Sprint(sorted(gotAPI)) != fmt.Sprint(sorted(AllowedAPIWrites)) {
+		t.Fatalf("API write surface = %v, want exactly %v", gotAPI, AllowedAPIWrites)
+	}
+	// With API_ENABLED off, no API route exists at all.
+	for _, rt := range (&web.Server{FinanceEnabled: true}).Routes() {
+		if rt.API || strings.HasPrefix(rt.Pattern, "/api/") {
+			t.Errorf("%s %s served with API_ENABLED off", rt.Method, rt.Pattern)
+		}
 	}
 	// With the feature off, no financial route exists at all.
 	for _, rt := range (&web.Server{}).Routes() {
@@ -161,7 +202,7 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 	for _, p := range []string{"/", "/healthz", "/readyz", "/static/app.css", "/login", "/catalog", "/catalog?page=2", "/catalog/products/" + prodNum,
 		"/inventory-items/" + itemNum, "/items", "/items/PEG", "/skus", "/skus/new", "/skus/1", "/suppliers", "/suppliers/new", "/suppliers/1", "/suppliers/1?page=2",
 		"/documents", "/documents/new", "/documents/1", "/documents/1/file", "/documents/1/verify/supplier", "/documents/1/verify/content",
-		"/documents/1/verify/content?path=lines[0].color", "/documents/1/verify/review"} {
+		"/documents/1/verify/content?path=lines[0].color", "/documents/1/verify/review", "/api/v1/session"} {
 		if code, _ := get(t, admin, p); code >= 400 {
 			t.Errorf("GET %s: %d", p, code)
 		}
