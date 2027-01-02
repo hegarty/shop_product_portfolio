@@ -378,6 +378,26 @@ func (g *Group) VariantIDs() []string {
 	return out
 }
 
+// Matches reports whether q (case-insensitive) is in the item's key, name
+// or title, or in one of its variants' SKUs; "" matches every item.
+func (g *Group) Matches(q string) bool {
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return true
+	}
+	for _, s := range []string{g.Key, g.Name, g.Title} {
+		if strings.Contains(strings.ToLower(s), q) {
+			return true
+		}
+	}
+	for _, v := range g.Variants {
+		if strings.Contains(strings.ToLower(v.SKU), q) {
+			return true
+		}
+	}
+	return false
+}
+
 // Sorted lists groups by title (case-insensitive), then key.
 func Sorted(groups map[string]*Group) []*Group {
 	list := make([]*Group, 0, len(groups))

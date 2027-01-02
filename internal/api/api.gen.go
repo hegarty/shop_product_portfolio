@@ -8,15 +8,467 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for CostRecordKind.
+const (
+	Correction CostRecordKind = "correction"
+	Credit     CostRecordKind = "credit"
+	Purchase   CostRecordKind = "purchase"
+)
+
+// Valid indicates whether the value is a known member of the CostRecordKind enum.
+func (e CostRecordKind) Valid() bool {
+	switch e {
+	case Correction:
+		return true
+	case Credit:
+		return true
+	case Purchase:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LevelMetric.
+const (
+	LevelMetricAvailable LevelMetric = "available"
+	LevelMetricOnHand    LevelMetric = "on_hand"
+)
+
+// Valid indicates whether the value is a known member of the LevelMetric enum.
+func (e LevelMetric) Valid() bool {
+	switch e {
+	case LevelMetricAvailable:
+		return true
+	case LevelMetricOnHand:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LevelState.
+const (
+	NoData      LevelState = "no_data"
+	NotReported LevelState = "not_reported"
+	Reported    LevelState = "reported"
+)
+
+// Valid indicates whether the value is a known member of the LevelState enum.
+func (e LevelState) Valid() bool {
+	switch e {
+	case NoData:
+		return true
+	case NotReported:
+		return true
+	case Reported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ObservationMetric.
+const (
+	ObservationMetricAvailable ObservationMetric = "available"
+	ObservationMetricOnHand    ObservationMetric = "on_hand"
+)
+
+// Valid indicates whether the value is a known member of the ObservationMetric enum.
+func (e ObservationMetric) Valid() bool {
+	switch e {
+	case ObservationMetricAvailable:
+		return true
+	case ObservationMetricOnHand:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProductSummaryKind.
+const (
+	Kit          ProductSummaryKind = "kit"
+	MultiVariant ProductSummaryKind = "multi-variant"
+	Standalone   ProductSummaryKind = "standalone"
+)
+
+// Valid indicates whether the value is a known member of the ProductSummaryKind enum.
+func (e ProductSummaryKind) Valid() bool {
+	switch e {
+	case Kit:
+		return true
+	case MultiVariant:
+		return true
+	case Standalone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnitCostSource.
+const (
+	UnitCostSourceApproved          UnitCostSource = "approved"
+	UnitCostSourceMissing           UnitCostSource = "missing"
+	UnitCostSourceShopifyUnverified UnitCostSource = "shopify_unverified"
+)
+
+// Valid indicates whether the value is a known member of the UnitCostSource enum.
+func (e UnitCostSource) Valid() bool {
+	switch e {
+	case UnitCostSourceApproved:
+		return true
+	case UnitCostSourceMissing:
+		return true
+	case UnitCostSourceShopifyUnverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnitMarginStatus.
+const (
+	CurrencyMismatch UnitMarginStatus = "currency_mismatch"
+	MissingCost      UnitMarginStatus = "missing_cost"
+	MissingPrice     UnitMarginStatus = "missing_price"
+	Ok               UnitMarginStatus = "ok"
+	ZeroPrice        UnitMarginStatus = "zero_price"
+)
+
+// Valid indicates whether the value is a known member of the UnitMarginStatus enum.
+func (e UnitMarginStatus) Valid() bool {
+	switch e {
+	case CurrencyMismatch:
+		return true
+	case MissingCost:
+		return true
+	case MissingPrice:
+		return true
+	case Ok:
+		return true
+	case ZeroPrice:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListProductsParamsCost.
+const (
+	ListProductsParamsCostMissing ListProductsParamsCost = "missing"
+)
+
+// Valid indicates whether the value is a known member of the ListProductsParamsCost enum.
+func (e ListProductsParamsCost) Valid() bool {
+	switch e {
+	case ListProductsParamsCostMissing:
+		return true
+	default:
+		return false
+	}
+}
+
+// ChannelSales defines model for ChannelSales.
+type ChannelSales struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+	Net   *Money `json:"net,omitempty"`
+
+	// Share Of the item's units, as shown (for example "40%").
+	Share string `json:"share"`
+	Units int    `json:"units"`
+}
+
+// CostRecord defines model for CostRecord.
+type CostRecord struct {
+	ApprovedAt time.Time `json:"approvedAt"`
+	ApprovedBy string    `json:"approvedBy"`
+
+	// Conversion Inventory units per purchase unit, as typed ("1", "10" or "1/2").
+	Conversion string `json:"conversion"`
+
+	// Currency The invoice currency.
+	Currency      string             `json:"currency"`
+	DocumentId    int64              `json:"documentId"`
+	EffectiveDate openapi_types.Date `json:"effectiveDate"`
+
+	// FxRate An exact decimal, as a string. Never a JSON number.
+	FxRate *Decimal `json:"fxRate,omitempty"`
+	Id     int64    `json:"id"`
+
+	// InventoryQty An exact decimal, as a string. Never a JSON number.
+	InventoryQty Decimal        `json:"inventoryQty"`
+	InvoiceId    int64          `json:"invoiceId"`
+	InvoiceNo    string         `json:"invoiceNo"`
+	Kind         CostRecordKind `json:"kind"`
+
+	// LineTotal An exact decimal, as a string. Never a JSON number.
+	LineTotal Decimal `json:"lineTotal"`
+
+	// PurchaseQty An exact decimal, as a string. Never a JSON number.
+	PurchaseQty  Decimal   `json:"purchaseQty"`
+	Reason       *string   `json:"reason,omitempty"`
+	RecordedAt   time.Time `json:"recordedAt"`
+	SupersededBy *int64    `json:"supersededBy,omitempty"`
+	SupersedesId *int64    `json:"supersedesId,omitempty"`
+	Supplier     Supplier  `json:"supplier"`
+
+	// UnitCost Stored unit cost in the shop currency.
+	UnitCost Money `json:"unitCost"`
+}
+
+// CostRecordKind defines model for CostRecord.Kind.
+type CostRecordKind string
 
 // Decimal An exact decimal, as a string. Never a JSON number.
 type Decimal = string
+
+// Financials An inventory item's cost, margin, cost history, suppliers over time and price history (finance:read only).
+type Financials struct {
+	CostHistory []CostRecord `json:"costHistory"`
+
+	// CurrentCostRecordId The approved cost record in use, when there is one.
+	CurrentCostRecordId *int64 `json:"currentCostRecordId,omitempty"`
+
+	// Margin The estimated unit gross profit at the list price. Only with finance:read.
+	Margin        UnitMargin     `json:"margin"`
+	Price         *Money         `json:"price,omitempty"`
+	PriceHistory  []PricePoint   `json:"priceHistory"`
+	Relationships []Relationship `json:"relationships"`
+
+	// UnitCost The unit cost the precedence chose (ADR 0010): the latest approved purchase cost,
+	// else Shopify's (unverified), else missing. Only with finance:read.
+	UnitCost UnitCost `json:"unitCost"`
+}
+
+// GrossMargin Gross margin on sales to date, over the units that have a cost (finance:read only).
+type GrossMargin struct {
+	Amount        Money `json:"amount"`
+	Cost          Money `json:"cost"`
+	CostedUnits   int   `json:"costedUnits"`
+	MixedCurrency bool  `json:"mixedCurrency"`
+	Net           Money `json:"net"`
+	Partial       bool  `json:"partial"`
+
+	// Percent An exact decimal, as a string. Never a JSON number.
+	Percent       *Decimal `json:"percent,omitempty"`
+	UncostedUnits int      `json:"uncostedUnits"`
+}
+
+// InventoryHistory defines model for InventoryHistory.
+type InventoryHistory struct {
+	Items []Observation `json:"items"`
+}
+
+// InventoryItem defines model for InventoryItem.
+type InventoryItem struct {
+	// Financials An inventory item's cost, margin, cost history, suppliers over time and price history (finance:read only).
+	Financials *Financials `json:"financials,omitempty"`
+
+	// Id The numeric part of a Shopify ID (never a gid:// string).
+	Id ShopifyID `json:"id"`
+
+	// Levels Every location and metric. "no_data" means never reported, which is not zero.
+	Levels []Level `json:"levels"`
+
+	// ProductId The numeric part of a Shopify ID (never a gid:// string).
+	ProductId    *ShopifyID `json:"productId,omitempty"`
+	ProductTitle string     `json:"productTitle"`
+	Removed      bool       `json:"removed"`
+	Sku          string     `json:"sku"`
+	Suppliers    []Supplier `json:"suppliers"`
+	VariantTitle string     `json:"variantTitle"`
+}
+
+// Item defines model for Item.
+type Item struct {
+	Key      string       `json:"key"`
+	Name     string       `json:"name"`
+	Products []ProductRef `json:"products"`
+
+	// Stock Which Shopify locations the stock covers (STOCK_LOCATION).
+	Stock    StockScope    `json:"stock"`
+	Title    string        `json:"title"`
+	Totals   ItemTotals    `json:"totals"`
+	Variants []ItemVariant `json:"variants"`
+}
+
+// ItemPage defines model for ItemPage.
+type ItemPage struct {
+	Items      []ItemSummary `json:"items"`
+	NextCursor *string       `json:"nextCursor,omitempty"`
+
+	// Stock Which Shopify locations the stock covers (STOCK_LOCATION).
+	Stock StockScope `json:"stock"`
+}
+
+// ItemSales defines model for ItemSales.
+type ItemSales struct {
+	// Available False when this environment has no sales source (shop_ingestor's tables); nothing else is then present.
+	Available    bool            `json:"available"`
+	BackfilledAt *time.Time      `json:"backfilledAt,omitempty"`
+	Channels     *[]ChannelSales `json:"channels,omitempty"`
+
+	// EarlierMonths Months with sales before those listed.
+	EarlierMonths *int       `json:"earlierMonths,omitempty"`
+	FirstSaleAt   *time.Time `json:"firstSaleAt,omitempty"`
+
+	// GrossMargin Gross margin on sales to date, over the units that have a cost (finance:read only).
+	GrossMargin *GrossMargin `json:"grossMargin,omitempty"`
+	LastSaleAt  *time.Time   `json:"lastSaleAt,omitempty"`
+
+	// Loading The ingestor's backfill has not finished, so totals may be partial.
+	Loading       *bool `json:"loading,omitempty"`
+	MixedCurrency *bool `json:"mixedCurrency,omitempty"`
+
+	// Months The last 24 months, oldest first.
+	Months *[]MonthSales `json:"months,omitempty"`
+
+	// Net Net sales (finance:read only).
+	Net *Money `json:"net,omitempty"`
+
+	// RemovedUnits Ordered, then refunded or removed.
+	RemovedUnits *int `json:"removedUnits,omitempty"`
+
+	// Retired Sales under SKUs the item no longer has as active variants.
+	Retired      *[]RetiredSales `json:"retired,omitempty"`
+	RetiredUnits *int            `json:"retiredUnits,omitempty"`
+
+	// Rollups Search, organic, paid (CPC) and social; overlapping views of the channels.
+	Rollups *[]ChannelSales `json:"rollups,omitempty"`
+
+	// Units Units kept.
+	Units *int `json:"units,omitempty"`
+}
+
+// ItemSummary defines model for ItemSummary.
+type ItemSummary struct {
+	Key string `json:"key"`
+
+	// Name The category and item segments spelled out.
+	Name         string `json:"name"`
+	ProductCount int    `json:"productCount"`
+
+	// Stock On hand and available; absent when no location reported the metric (no data, not zero).
+	Stock Stock `json:"stock"`
+
+	// Title What the item is called (the words its product titles share).
+	Title        string `json:"title"`
+	VariantCount int    `json:"variantCount"`
+}
+
+// ItemTotals defines model for ItemTotals.
+type ItemTotals struct {
+	// CostSources Where those costs came from (finance:read only).
+	CostSources *[]string `json:"costSources,omitempty"`
+	MaxCost     *Money    `json:"maxCost,omitempty"`
+	MaxPrice    *Money    `json:"maxPrice,omitempty"`
+
+	// MinCost The lowest unit cost over the variants that have one (finance:read only).
+	MinCost  *Money `json:"minCost,omitempty"`
+	MinPrice *Money `json:"minPrice,omitempty"`
+
+	// MixedCurrency A cost in another currency was left out of the value (finance:read only).
+	MixedCurrency *bool `json:"mixedCurrency,omitempty"`
+	Products      int   `json:"products"`
+
+	// Stock On hand and available; absent when no location reported the metric (no data, not zero).
+	Stock Stock `json:"stock"`
+
+	// StockValue On hand × unit cost over the variants that have both (finance:read only).
+	StockValue *Money `json:"stockValue,omitempty"`
+
+	// Uncosted Variants with stock on hand and no cost (finance:read only).
+	Uncosted *int `json:"uncosted,omitempty"`
+	Variants int  `json:"variants"`
+}
+
+// ItemVariant defines model for ItemVariant.
+type ItemVariant struct {
+	Fitment *string `json:"fitment,omitempty"`
+
+	// Id The numeric part of a Shopify ID (never a gid:// string).
+	Id ShopifyID `json:"id"`
+
+	// InventoryItemId The numeric part of a Shopify ID (never a gid:// string).
+	InventoryItemId ShopifyID `json:"inventoryItemId"`
+
+	// MarginLabel The estimated unit gross profit (finance:read only).
+	MarginLabel *string `json:"marginLabel,omitempty"`
+	Price       *Money  `json:"price,omitempty"`
+
+	// ProductId The numeric part of a Shopify ID (never a gid:// string).
+	ProductId    ShopifyID `json:"productId"`
+	ProductTitle string    `json:"productTitle"`
+	Sku          string    `json:"sku"`
+
+	// Stock On hand and available; absent when no location reported the metric (no data, not zero).
+	Stock   Stock  `json:"stock"`
+	Title   string `json:"title"`
+	Tracked bool   `json:"tracked"`
+
+	// UnitCost The unit cost the precedence chose (ADR 0010): the latest approved purchase cost,
+	// else Shopify's (unverified), else missing. Only with finance:read.
+	UnitCost  *UnitCost `json:"unitCost,omitempty"`
+	Variation *string   `json:"variation,omitempty"`
+}
+
+// KitComponent defines model for KitComponent.
+type KitComponent struct {
+	// ComponentSku As the composition feed states it.
+	ComponentSku string `json:"componentSku"`
+
+	// Cost The component's unit cost by the precedence (finance:read only); absent when missing.
+	Cost       *Money  `json:"cost,omitempty"`
+	CurrentSku *string `json:"currentSku,omitempty"`
+
+	// InventoryItemId The numeric part of a Shopify ID (never a gid:// string).
+	InventoryItemId *ShopifyID `json:"inventoryItemId,omitempty"`
+	ProductTitle    *string    `json:"productTitle,omitempty"`
+	Quantity        int        `json:"quantity"`
+}
+
+// KitCost The kit's cost from its components (finance:read only).
+type KitCost struct {
+	// Missing Component SKUs whose cost or catalog item is missing.
+	Missing []string `json:"missing"`
+	Status  string   `json:"status"`
+	Total   *Money   `json:"total,omitempty"`
+}
+
+// Level defines model for Level.
+type Level struct {
+	LastConfirmedAt *time.Time `json:"lastConfirmedAt,omitempty"`
+
+	// LocationId The numeric part of a Shopify ID (never a gid:// string).
+	LocationId   ShopifyID   `json:"locationId"`
+	LocationName string      `json:"locationName"`
+	Metric       LevelMetric `json:"metric"`
+
+	// Quantity Absent when there is no data.
+	Quantity *int    `json:"quantity,omitempty"`
+	Source   *string `json:"source,omitempty"`
+
+	// State reported (by the latest successful sync), not_reported (seen before, not in the latest sync) or no_data.
+	State LevelState `json:"state"`
+}
+
+// LevelMetric defines model for Level.Metric.
+type LevelMetric string
+
+// LevelState reported (by the latest successful sync), not_reported (seen before, not in the latest sync) or no_data.
+type LevelState string
 
 // Money defines model for Money.
 type Money struct {
@@ -27,11 +479,50 @@ type Money struct {
 	Currency string `json:"currency"`
 }
 
+// MonthSales defines model for MonthSales.
+type MonthSales struct {
+	// Month YYYY-MM.
+	Month        string `json:"month"`
+	Net          *Money `json:"net,omitempty"`
+	RemovedUnits int    `json:"removedUnits"`
+	Units        int    `json:"units"`
+}
+
+// Observation One recorded stock change point.
+type Observation struct {
+	FirstObservedAt time.Time `json:"firstObservedAt"`
+	LastConfirmedAt time.Time `json:"lastConfirmedAt"`
+
+	// LocationId The numeric part of a Shopify ID (never a gid:// string).
+	LocationId      ShopifyID         `json:"locationId"`
+	LocationName    string            `json:"locationName"`
+	Metric          ObservationMetric `json:"metric"`
+	Quantity        int               `json:"quantity"`
+	Source          string            `json:"source"`
+	SourceUpdatedAt *time.Time        `json:"sourceUpdatedAt,omitempty"`
+}
+
+// ObservationMetric defines model for Observation.Metric.
+type ObservationMetric string
+
 // Operator defines model for Operator.
 type Operator struct {
 	// Id Recorded in audit events.
 	Id   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// Option defines model for Option.
+type Option struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// PricePoint One recorded list price and Shopify cost.
+type PricePoint struct {
+	ObservedAt  time.Time `json:"observedAt"`
+	Price       *Money    `json:"price,omitempty"`
+	ShopifyCost *Money    `json:"shopifyCost,omitempty"`
 }
 
 // Problem RFC 9457 problem details, with a stable code.
@@ -51,6 +542,100 @@ type Problem struct {
 	Type     string  `json:"type"`
 }
 
+// Product defines model for Product.
+type Product struct {
+	// CompositionFeed The latest successful sync read an authoritative kit composition.
+	CompositionFeed bool      `json:"compositionFeed"`
+	FirstSeenAt     time.Time `json:"firstSeenAt"`
+	Handle          string    `json:"handle"`
+
+	// Id The numeric part of a Shopify ID (never a gid:// string).
+	Id          ShopifyID `json:"id"`
+	LastSeenAt  time.Time `json:"lastSeenAt"`
+	ProductType string    `json:"productType"`
+	Removed     bool      `json:"removed"`
+	Status      string    `json:"status"`
+	Title       string    `json:"title"`
+	Variants    []Variant `json:"variants"`
+	Vendor      string    `json:"vendor"`
+}
+
+// ProductPage defines model for ProductPage.
+type ProductPage struct {
+	Items []ProductSummary `json:"items"`
+
+	// NextCursor Absent on the last page.
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
+// ProductRef defines model for ProductRef.
+type ProductRef struct {
+	// Id The numeric part of a Shopify ID (never a gid:// string).
+	Id    ShopifyID `json:"id"`
+	Title string    `json:"title"`
+}
+
+// ProductSummary defines model for ProductSummary.
+type ProductSummary struct {
+	// ApprovedVariants Variants with a current approved cost (finance:read only).
+	ApprovedVariants *int `json:"approvedVariants,omitempty"`
+
+	// Id The numeric part of a Shopify ID (never a gid:// string).
+	Id   ShopifyID          `json:"id"`
+	Kind ProductSummaryKind `json:"kind"`
+
+	// KitByName A SKU ends in -KIT. Naming only; not proof of a kit composition.
+	KitByName bool `json:"kitByName"`
+
+	// LatestCostDate The latest approved cost's date (finance:read only).
+	LatestCostDate *openapi_types.Date `json:"latestCostDate,omitempty"`
+
+	// PreferredSuppliers Preferred suppliers of its variants (finance:read only).
+	PreferredSuppliers *[]string `json:"preferredSuppliers,omitempty"`
+	Removed            bool      `json:"removed"`
+
+	// Skus Active variants' SKUs exactly as Shopify holds them; "" for a blank SKU.
+	Skus         []string `json:"skus"`
+	Status       string   `json:"status"`
+	Title        string   `json:"title"`
+	VariantCount int      `json:"variantCount"`
+	Vendor       string   `json:"vendor"`
+}
+
+// ProductSummaryKind defines model for ProductSummary.Kind.
+type ProductSummaryKind string
+
+// Relationship defines model for Relationship.
+type Relationship struct {
+	ClosedBy      *string   `json:"closedBy,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	CreatedBy     string    `json:"createdBy"`
+	EffectiveFrom time.Time `json:"effectiveFrom"`
+
+	// EffectiveTo Absent while the relationship is open.
+	EffectiveTo     *time.Time `json:"effectiveTo,omitempty"`
+	Id              int64      `json:"id"`
+	Preferred       bool       `json:"preferred"`
+	SourceInvoiceId *int64     `json:"sourceInvoiceId,omitempty"`
+	Supplier        Supplier   `json:"supplier"`
+}
+
+// RetiredSales defines model for RetiredSales.
+type RetiredSales struct {
+	// InactiveVariant The catalog still has the variant, no longer active; otherwise the catalog never knew the SKU.
+	InactiveVariant bool   `json:"inactiveVariant"`
+	Net             *Money `json:"net,omitempty"`
+	Sku             string `json:"sku"`
+	Units           int    `json:"units"`
+}
+
+// SKUObservation One value a variant's SKU has had.
+type SKUObservation struct {
+	FirstSeenAt time.Time `json:"firstSeenAt"`
+	LastSeenAt  time.Time `json:"lastSeenAt"`
+	Sku         string    `json:"sku"`
+}
+
 // Session defines model for Session.
 type Session struct {
 	// CsrfToken Sent as X-CSRF-Token on every write.
@@ -67,11 +652,185 @@ type Session struct {
 	Roles []string `json:"roles"`
 }
 
+// ShopifyID The numeric part of a Shopify ID (never a gid:// string).
+type ShopifyID = string
+
+// Stock On hand and available; absent when no location reported the metric (no data, not zero).
+type Stock struct {
+	Available *int `json:"available,omitempty"`
+	OnHand    *int `json:"onHand,omitempty"`
+
+	// Stale Locations whose latest value the last sync did not confirm (shown elsewhere, not summed).
+	Stale int `json:"stale"`
+}
+
+// StockScope Which Shopify locations the stock covers (STOCK_LOCATION).
+type StockScope struct {
+	// Found False when the configured location matches none; then nothing is counted.
+	Found bool `json:"found"`
+
+	// Known Every location name.
+	Known []string `json:"known"`
+
+	// Location The configured location; absent means all locations.
+	Location *string `json:"location,omitempty"`
+}
+
+// Supplier defines model for Supplier.
+type Supplier struct {
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// SyncStatus defines model for SyncStatus.
+type SyncStatus struct {
+	CompositionSource *string    `json:"compositionSource,omitempty"`
+	CompositionStatus string     `json:"compositionStatus"`
+	LastError         *string    `json:"lastError,omitempty"`
+	LastFinishedAt    *time.Time `json:"lastFinishedAt,omitempty"`
+	LastStatus        *string    `json:"lastStatus,omitempty"`
+
+	// LastSuccessAt When the last successful sync started.
+	LastSuccessAt *time.Time `json:"lastSuccessAt,omitempty"`
+	Source        *string    `json:"source,omitempty"`
+
+	// Stale No successful sync for longer than three sync intervals.
+	Stale bool `json:"stale"`
+}
+
+// UnitCost The unit cost the precedence chose (ADR 0010): the latest approved purchase cost,
+// else Shopify's (unverified), else missing. Only with finance:read.
+type UnitCost struct {
+	Cost *Money `json:"cost,omitempty"`
+
+	// Label Where the cost came from.
+	Label  *string        `json:"label,omitempty"`
+	Source UnitCostSource `json:"source"`
+}
+
+// UnitCostSource defines model for UnitCost.Source.
+type UnitCostSource string
+
+// UnitMargin The estimated unit gross profit at the list price. Only with finance:read.
+type UnitMargin struct {
+	GrossProfit *Money `json:"grossProfit,omitempty"`
+	Label       string `json:"label"`
+
+	// Percent An exact decimal, as a string. Never a JSON number.
+	Percent *Decimal         `json:"percent,omitempty"`
+	Status  UnitMarginStatus `json:"status"`
+}
+
+// UnitMarginStatus defines model for UnitMargin.Status.
+type UnitMarginStatus string
+
+// Variant defines model for Variant.
+type Variant struct {
+	// Components The kit composition, when the variant is a kit parent with an authoritative composition.
+	Components            *[]KitComponent `json:"components,omitempty"`
+	CompositionObservedAt *time.Time      `json:"compositionObservedAt,omitempty"`
+	CompositionSource     *string         `json:"compositionSource,omitempty"`
+
+	// Id The numeric part of a Shopify ID (never a gid:// string).
+	Id ShopifyID `json:"id"`
+
+	// InventoryItemId The numeric part of a Shopify ID (never a gid:// string).
+	InventoryItemId ShopifyID `json:"inventoryItemId"`
+
+	// Item The SKU family (item) key, when the SKU can be grouped.
+	Item      *string `json:"item,omitempty"`
+	KitByName bool    `json:"kitByName"`
+
+	// KitCost The kit's cost from its components (finance:read only).
+	KitCost *KitCost `json:"kitCost,omitempty"`
+
+	// Margin The estimated unit gross profit at the list price. Only with finance:read.
+	Margin   *UnitMargin `json:"margin,omitempty"`
+	Options  []Option    `json:"options"`
+	Position int         `json:"position"`
+	Price    *Money      `json:"price,omitempty"`
+	Removed  bool        `json:"removed"`
+
+	// Sku Exactly as Shopify holds it; "" when blank.
+	Sku        string           `json:"sku"`
+	SkuHistory []SKUObservation `json:"skuHistory"`
+	Suppliers  []Supplier       `json:"suppliers"`
+	Title      string           `json:"title"`
+	Tracked    bool             `json:"tracked"`
+
+	// UnitCost The unit cost the precedence chose (ADR 0010): the latest approved purchase cost,
+	// else Shopify's (unverified), else missing. Only with finance:read.
+	UnitCost *UnitCost `json:"unitCost,omitempty"`
+}
+
+// Cursor defines model for Cursor.
+type Cursor = string
+
+// ItemKey defines model for ItemKey.
+type ItemKey = string
+
+// Limit defines model for Limit.
+type Limit = int
+
+// ListItemsParams defines parameters for ListItems.
+type ListItemsParams struct {
+	// Limit At most this many items, 1 to 200 (default 50).
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The nextCursor of the previous page; absent for the first page. Opaque.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Q Keeps items whose key, name, title or a variant's SKU contains this (any case).
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// ListProductsParams defines parameters for ListProducts.
+type ListProductsParams struct {
+	// Limit At most this many items, 1 to 200 (default 50).
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The nextCursor of the previous page; absent for the first page. Opaque.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Cost missing: products with an active variant that has no current approved cost.
+	Cost *ListProductsParamsCost `form:"cost,omitempty" json:"cost,omitempty"`
+
+	// Supplier Products with a variant the supplier has an open relationship with.
+	Supplier *int64 `form:"supplier,omitempty" json:"supplier,omitempty"`
+}
+
+// ListProductsParamsCost defines parameters for ListProducts.
+type ListProductsParamsCost string
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetInventoryItem An inventory item, its current stock per location and metric, its suppliers and, with finance:read, its financials.
+	// (GET /inventory-items/{id})
+	GetInventoryItem(w http.ResponseWriter, r *http.Request, id ShopifyID)
+	// GetInventoryHistory Every recorded stock change point for the item, newest first.
+	// (GET /inventory-items/{id}/history)
+	GetInventoryHistory(w http.ResponseWriter, r *http.Request, id ShopifyID)
+	// ListItems Items (SKU families, ADR 0011), by title then key, a page at a time, with stock at the configured location.
+	// (GET /items)
+	ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams)
+	// GetItem An item, its variants across products and its totals; with finance:read, costs, stock value and unit margins.
+	// (GET /items/{key})
+	GetItem(w http.ResponseWriter, r *http.Request, key ItemKey)
+	// GetItemSales The item's sales from shop_ingestor (read-only); net sales and the gross margin only with finance:read.
+	// (GET /items/{key}/sales)
+	GetItemSales(w http.ResponseWriter, r *http.Request, key ItemKey)
+	// ListProducts Products in the catalog list order (title ignoring case, then ID), a page at a time.
+	// (GET /products)
+	ListProducts(w http.ResponseWriter, r *http.Request, params ListProductsParams)
+	// GetProduct A product, its variants, their kit composition and, with finance:read, their costs and margins.
+	// (GET /products/{id})
+	GetProduct(w http.ResponseWriter, r *http.Request, id ShopifyID)
 	// GetSession The signed-in operator, their permissions, when the session ends and its CSRF token.
 	// (GET /session)
 	GetSession(w http.ResponseWriter, r *http.Request)
+	// GetSyncStatus The latest catalog sync and the latest successful one. Read-only; a sync cannot be started from the API (ADR 0012, D6).
+	// (GET /sync-status)
+	GetSyncStatus(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -83,11 +842,286 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// GetInventoryItem operation middleware
+func (siw *ServerInterfaceWrapper) GetInventoryItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ShopifyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInventoryItem(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInventoryHistory operation middleware
+func (siw *ServerInterfaceWrapper) GetInventoryHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ShopifyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInventoryHistory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListItems operation middleware
+func (siw *ServerInterfaceWrapper) ListItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListItemsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetItem operation middleware
+func (siw *ServerInterfaceWrapper) GetItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key ItemKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetItem(w, r, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetItemSales operation middleware
+func (siw *ServerInterfaceWrapper) GetItemSales(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key ItemKey
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetItemSales(w, r, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListProducts operation middleware
+func (siw *ServerInterfaceWrapper) ListProducts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProductsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cost" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cost", r.URL.Query(), &params.Cost, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cost"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cost", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "supplier" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "supplier", r.URL.Query(), &params.Supplier, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "supplier"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "supplier", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProducts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProduct operation middleware
+func (siw *ServerInterfaceWrapper) GetProduct(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ShopifyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProduct(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSession operation middleware
 func (siw *ServerInterfaceWrapper) GetSession(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSyncStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetSyncStatus(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSyncStatus(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -218,11 +1252,481 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/session", wrapper.GetSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/products", wrapper.ListProducts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/products/{id}", wrapper.GetProduct)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/inventory-items/{id}", wrapper.GetInventoryItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/inventory-items/{id}/history", wrapper.GetInventoryHistory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sync-status", wrapper.GetSyncStatus)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/items", wrapper.ListItems)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/items/{key}", wrapper.GetItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/items/{key}/sales", wrapper.GetItemSales)
 
 	return m
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type GetInventoryItemRequestObject struct {
+	Id ShopifyID `json:"id"`
+}
+
+type GetInventoryItemResponseObject interface {
+	VisitGetInventoryItemResponse(w http.ResponseWriter) error
+}
+
+type GetInventoryItem200JSONResponse InventoryItem
+
+func (response GetInventoryItem200JSONResponse) VisitGetInventoryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryItem401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetInventoryItem401ApplicationProblemPlusJSONResponse) VisitGetInventoryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryItem403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetInventoryItem403ApplicationProblemPlusJSONResponse) VisitGetInventoryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryItem404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetInventoryItem404ApplicationProblemPlusJSONResponse) VisitGetInventoryItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryHistoryRequestObject struct {
+	Id ShopifyID `json:"id"`
+}
+
+type GetInventoryHistoryResponseObject interface {
+	VisitGetInventoryHistoryResponse(w http.ResponseWriter) error
+}
+
+type GetInventoryHistory200JSONResponse InventoryHistory
+
+func (response GetInventoryHistory200JSONResponse) VisitGetInventoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryHistory401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetInventoryHistory401ApplicationProblemPlusJSONResponse) VisitGetInventoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryHistory403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetInventoryHistory403ApplicationProblemPlusJSONResponse) VisitGetInventoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryHistory404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetInventoryHistory404ApplicationProblemPlusJSONResponse) VisitGetInventoryHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListItemsRequestObject struct {
+	Params ListItemsParams
+}
+
+type ListItemsResponseObject interface {
+	VisitListItemsResponse(w http.ResponseWriter) error
+}
+
+type ListItems200JSONResponse ItemPage
+
+func (response ListItems200JSONResponse) VisitListItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListItems400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListItems400ApplicationProblemPlusJSONResponse) VisitListItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListItems401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListItems401ApplicationProblemPlusJSONResponse) VisitListItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListItems403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListItems403ApplicationProblemPlusJSONResponse) VisitListItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItemRequestObject struct {
+	Key ItemKey `json:"key"`
+}
+
+type GetItemResponseObject interface {
+	VisitGetItemResponse(w http.ResponseWriter) error
+}
+
+type GetItem200JSONResponse Item
+
+func (response GetItem200JSONResponse) VisitGetItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItem401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetItem401ApplicationProblemPlusJSONResponse) VisitGetItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItem403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetItem403ApplicationProblemPlusJSONResponse) VisitGetItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItem404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetItem404ApplicationProblemPlusJSONResponse) VisitGetItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItemSalesRequestObject struct {
+	Key ItemKey `json:"key"`
+}
+
+type GetItemSalesResponseObject interface {
+	VisitGetItemSalesResponse(w http.ResponseWriter) error
+}
+
+type GetItemSales200JSONResponse ItemSales
+
+func (response GetItemSales200JSONResponse) VisitGetItemSalesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItemSales401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetItemSales401ApplicationProblemPlusJSONResponse) VisitGetItemSalesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItemSales403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetItemSales403ApplicationProblemPlusJSONResponse) VisitGetItemSalesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetItemSales404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetItemSales404ApplicationProblemPlusJSONResponse) VisitGetItemSalesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProductsRequestObject struct {
+	Params ListProductsParams
+}
+
+type ListProductsResponseObject interface {
+	VisitListProductsResponse(w http.ResponseWriter) error
+}
+
+type ListProducts200JSONResponse ProductPage
+
+func (response ListProducts200JSONResponse) VisitListProductsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProducts400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListProducts400ApplicationProblemPlusJSONResponse) VisitListProductsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProducts401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListProducts401ApplicationProblemPlusJSONResponse) VisitListProductsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProducts403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListProducts403ApplicationProblemPlusJSONResponse) VisitListProductsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProductRequestObject struct {
+	Id ShopifyID `json:"id"`
+}
+
+type GetProductResponseObject interface {
+	VisitGetProductResponse(w http.ResponseWriter) error
+}
+
+type GetProduct200JSONResponse Product
+
+func (response GetProduct200JSONResponse) VisitGetProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProduct401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetProduct401ApplicationProblemPlusJSONResponse) VisitGetProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProduct403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetProduct403ApplicationProblemPlusJSONResponse) VisitGetProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProduct404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetProduct404ApplicationProblemPlusJSONResponse) VisitGetProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetSessionRequestObject struct {
 }
@@ -275,11 +1779,86 @@ func (response GetSession403ApplicationProblemPlusJSONResponse) VisitGetSessionR
 	return err
 }
 
+type GetSyncStatusRequestObject struct {
+}
+
+type GetSyncStatusResponseObject interface {
+	VisitGetSyncStatusResponse(w http.ResponseWriter) error
+}
+
+type GetSyncStatus200JSONResponse SyncStatus
+
+func (response GetSyncStatus200JSONResponse) VisitGetSyncStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncStatus401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncStatus401ApplicationProblemPlusJSONResponse) VisitGetSyncStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncStatus403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSyncStatus403ApplicationProblemPlusJSONResponse) VisitGetSyncStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetInventoryItem An inventory item, its current stock per location and metric, its suppliers and, with finance:read, its financials.
+	// (GET /inventory-items/{id})
+	GetInventoryItem(ctx context.Context, request GetInventoryItemRequestObject) (GetInventoryItemResponseObject, error)
+	// GetInventoryHistory Every recorded stock change point for the item, newest first.
+	// (GET /inventory-items/{id}/history)
+	GetInventoryHistory(ctx context.Context, request GetInventoryHistoryRequestObject) (GetInventoryHistoryResponseObject, error)
+	// ListItems Items (SKU families, ADR 0011), by title then key, a page at a time, with stock at the configured location.
+	// (GET /items)
+	ListItems(ctx context.Context, request ListItemsRequestObject) (ListItemsResponseObject, error)
+	// GetItem An item, its variants across products and its totals; with finance:read, costs, stock value and unit margins.
+	// (GET /items/{key})
+	GetItem(ctx context.Context, request GetItemRequestObject) (GetItemResponseObject, error)
+	// GetItemSales The item's sales from shop_ingestor (read-only); net sales and the gross margin only with finance:read.
+	// (GET /items/{key}/sales)
+	GetItemSales(ctx context.Context, request GetItemSalesRequestObject) (GetItemSalesResponseObject, error)
+	// ListProducts Products in the catalog list order (title ignoring case, then ID), a page at a time.
+	// (GET /products)
+	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
+	// GetProduct A product, its variants, their kit composition and, with finance:read, their costs and margins.
+	// (GET /products/{id})
+	GetProduct(ctx context.Context, request GetProductRequestObject) (GetProductResponseObject, error)
 	// GetSession The signed-in operator, their permissions, when the session ends and its CSRF token.
 	// (GET /session)
 	GetSession(ctx context.Context, request GetSessionRequestObject) (GetSessionResponseObject, error)
+	// GetSyncStatus The latest catalog sync and the latest successful one. Read-only; a sync cannot be started from the API (ADR 0012, D6).
+	// (GET /sync-status)
+	GetSyncStatus(ctx context.Context, request GetSyncStatusRequestObject) (GetSyncStatusResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -324,6 +1903,188 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// GetInventoryItem operation middleware
+func (sh *strictHandler) GetInventoryItem(w http.ResponseWriter, r *http.Request, id ShopifyID) {
+	var request GetInventoryItemRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetInventoryItem(ctx, request.(GetInventoryItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInventoryItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInventoryItemResponseObject); ok {
+		if err := validResponse.VisitGetInventoryItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInventoryHistory operation middleware
+func (sh *strictHandler) GetInventoryHistory(w http.ResponseWriter, r *http.Request, id ShopifyID) {
+	var request GetInventoryHistoryRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetInventoryHistory(ctx, request.(GetInventoryHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInventoryHistory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInventoryHistoryResponseObject); ok {
+		if err := validResponse.VisitGetInventoryHistoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListItems operation middleware
+func (sh *strictHandler) ListItems(w http.ResponseWriter, r *http.Request, params ListItemsParams) {
+	var request ListItemsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListItems(ctx, request.(ListItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListItemsResponseObject); ok {
+		if err := validResponse.VisitListItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetItem operation middleware
+func (sh *strictHandler) GetItem(w http.ResponseWriter, r *http.Request, key ItemKey) {
+	var request GetItemRequestObject
+
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetItem(ctx, request.(GetItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetItemResponseObject); ok {
+		if err := validResponse.VisitGetItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetItemSales operation middleware
+func (sh *strictHandler) GetItemSales(w http.ResponseWriter, r *http.Request, key ItemKey) {
+	var request GetItemSalesRequestObject
+
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetItemSales(ctx, request.(GetItemSalesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetItemSales")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetItemSalesResponseObject); ok {
+		if err := validResponse.VisitGetItemSalesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProducts operation middleware
+func (sh *strictHandler) ListProducts(w http.ResponseWriter, r *http.Request, params ListProductsParams) {
+	var request ListProductsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProducts(ctx, request.(ListProductsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProducts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProductsResponseObject); ok {
+		if err := validResponse.VisitListProductsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProduct operation middleware
+func (sh *strictHandler) GetProduct(w http.ResponseWriter, r *http.Request, id ShopifyID) {
+	var request GetProductRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProduct(ctx, request.(GetProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProduct")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProductResponseObject); ok {
+		if err := validResponse.VisitGetProductResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetSession operation middleware
 func (sh *strictHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 	var request GetSessionRequestObject
@@ -341,6 +2102,30 @@ func (sh *strictHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionResponseObject); ok {
 		if err := validResponse.VisitGetSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSyncStatus operation middleware
+func (sh *strictHandler) GetSyncStatus(w http.ResponseWriter, r *http.Request) {
+	var request GetSyncStatusRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSyncStatus(ctx, request.(GetSyncStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSyncStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSyncStatusResponseObject); ok {
+		if err := validResponse.VisitGetSyncStatusResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

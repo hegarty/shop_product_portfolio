@@ -18,6 +18,10 @@ import (
 	"time"
 
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
+	"github.com/hegarty/shop_product_portfolio/internal/catalog"
+	"github.com/hegarty/shop_product_portfolio/internal/costs"
+	"github.com/hegarty/shop_product_portfolio/internal/sales"
+	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 )
 
 // Prefix is where the API is served; the spec's server URL.
@@ -25,8 +29,28 @@ const Prefix = "/api/v1"
 
 // Server holds the API's dependencies.
 type Server struct {
-	Now func() time.Time
-	Log *slog.Logger
+	Now       func() time.Time
+	Log       *slog.Logger
+	Catalog   *catalog.Reader
+	Costs     *costs.Store
+	Suppliers *suppliers.Store
+	// Finance serves cost fields and filters to finance:read
+	// (FINANCE_ENABLED, ADR 0009/0010); Costs must then be set.
+	Finance bool
+	// StockLocation (STOCK_LOCATION) is the location item stock covers; ""
+	// for all.
+	StockLocation string
+	// Sales reads shop_ingestor's orders, read-only (ADR 0011); nil means
+	// no sales source.
+	Sales *sales.Reader
+	// StaleAfter marks the catalog stale when the last successful sync is
+	// older than this (default 2 h).
+	StaleAfter time.Duration
+}
+
+// finance reports whether the session sees costs.
+func (s *Server) finance(sess *auth.Session) bool {
+	return s.Finance && s.Costs != nil && sess.Operator.Can(auth.FinanceRead)
 }
 
 // Route is one API operation.
@@ -44,6 +68,14 @@ func (s *Server) Routes() []Route {
 	h := s.handler()
 	return []Route{
 		{Method: "GET", Pattern: Prefix + "/session", Perm: auth.CatalogRead, Handle: with(h.GetSession)},
+		{Method: "GET", Pattern: Prefix + "/products", Perm: auth.CatalogRead, Handle: with(h.ListProducts)},
+		{Method: "GET", Pattern: Prefix + "/products/{id}", Perm: auth.CatalogRead, Handle: with(h.GetProduct)},
+		{Method: "GET", Pattern: Prefix + "/inventory-items/{id}", Perm: auth.CatalogRead, Handle: with(h.GetInventoryItem)},
+		{Method: "GET", Pattern: Prefix + "/inventory-items/{id}/history", Perm: auth.CatalogRead, Handle: with(h.GetInventoryHistory)},
+		{Method: "GET", Pattern: Prefix + "/sync-status", Perm: auth.CatalogRead, Handle: with(h.GetSyncStatus)},
+		{Method: "GET", Pattern: Prefix + "/items", Perm: auth.CatalogRead, Handle: with(h.ListItems)},
+		{Method: "GET", Pattern: Prefix + "/items/{key}", Perm: auth.CatalogRead, Handle: with(h.GetItem)},
+		{Method: "GET", Pattern: Prefix + "/items/{key}/sales", Perm: auth.CatalogRead, Handle: with(h.GetItemSales)},
 	}
 }
 

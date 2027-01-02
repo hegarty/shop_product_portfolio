@@ -40,6 +40,7 @@ type Summary struct {
 
 // MonthRow is one month of the monthly table.
 type MonthRow struct {
+	Month   string // YYYY-MM
 	Label   string
 	Units   int
 	Removed int
@@ -56,9 +57,13 @@ type ChannelRow struct {
 
 // SKURow is the sales under one retired SKU.
 type SKURow struct {
-	SKU   string
-	Units int
-	Net   string
+	SKU string // as shown: a variant the catalog still has says "(no longer active)"
+	// Code is the SKU alone; Inactive is true when the catalog still has
+	// the variant but it is no longer active.
+	Code     string
+	Inactive bool
+	Units    int
+	Net      string
 }
 
 // Money is an amount to 2 places; nil is zero.
@@ -100,7 +105,7 @@ func Summarize(it Item, active []string) *Summary {
 		months = months[len(months)-Months:]
 	}
 	for _, m := range months {
-		v.Months = append(v.Months, MonthRow{Label: m.Start.Format("Jan 2006"), Units: m.Units, Removed: m.Ordered - m.Units, Net: Money(m.Net)})
+		v.Months = append(v.Months, MonthRow{Month: m.Start.Format("2006-01"), Label: m.Start.Format("Jan 2006"), Units: m.Units, Removed: m.Ordered - m.Units, Net: Money(m.Net)})
 		v.MaxUnits = max(v.MaxUnits, m.Units)
 	}
 	by := map[string]Channel{}
@@ -126,9 +131,9 @@ func Summarize(it Item, active []string) *Summary {
 	}
 	retired := map[string]*SKURow{}
 	nets := map[string]*big.Rat{}
-	addRetired := func(k string, t Totals) {
+	addRetired := func(k, code string, inactive bool, t Totals) {
 		if retired[k] == nil {
-			retired[k], nets[k] = &SKURow{SKU: k}, new(big.Rat)
+			retired[k], nets[k] = &SKURow{SKU: k, Code: code, Inactive: inactive}, new(big.Rat)
 		}
 		retired[k].Units += t.Units
 		if t.Net != nil {
@@ -137,11 +142,11 @@ func Summarize(it Item, active []string) *Summary {
 	}
 	for id, t := range it.ByVariant {
 		if !isActive[id] {
-			addRetired(it.VariantSKU[id]+" (no longer active)", t)
+			addRetired(it.VariantSKU[id]+" (no longer active)", it.VariantSKU[id], true, t)
 		}
 	}
 	for sku, t := range it.BySKU {
-		addRetired(sku, t)
+		addRetired(sku, sku, false, t)
 	}
 	for k, r := range retired {
 		v.RetiredUnits += r.Units

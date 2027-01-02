@@ -101,8 +101,9 @@ func (e *Env) start(a *auth.Authenticator) *App {
 		Sales:         &sales.Reader{Pool: e.Pool, Tenant: Tenant},
 		// The fake's model first (the default), and one other.
 		ExtractionModels: []string{"fake-model", "other-model"},
-		API:              &api.Server{Now: e.Clock.Now, Log: slog.New(slog.NewJSONHandler(io.Discard, nil))},
 	}
+	srv.API = &api.Server{Now: e.Clock.Now, Log: srv.Log, Catalog: srv.Catalog, Costs: srv.Costs, Suppliers: srv.Suppliers, Finance: true,
+		StockLocation: srv.StockLocation, Sales: srv.Sales}
 	h, err := srv.Handler()
 	if err != nil {
 		t.Fatal(err)

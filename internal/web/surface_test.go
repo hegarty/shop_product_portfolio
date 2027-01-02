@@ -202,7 +202,9 @@ func TestRoutes_ReadsDoNotWriteAndWritesStayInTheirTables(t *testing.T) {
 	for _, p := range []string{"/", "/healthz", "/readyz", "/static/app.css", "/login", "/catalog", "/catalog?page=2", "/catalog/products/" + prodNum,
 		"/inventory-items/" + itemNum, "/items", "/items/PEG", "/skus", "/skus/new", "/skus/1", "/suppliers", "/suppliers/new", "/suppliers/1", "/suppliers/1?page=2",
 		"/documents", "/documents/new", "/documents/1", "/documents/1/file", "/documents/1/verify/supplier", "/documents/1/verify/content",
-		"/documents/1/verify/content?path=lines[0].color", "/documents/1/verify/review", "/api/v1/session"} {
+		"/documents/1/verify/content?path=lines[0].color", "/documents/1/verify/review",
+		"/api/v1/session", "/api/v1/products", "/api/v1/products/" + prodNum, "/api/v1/inventory-items/" + itemNum, "/api/v1/inventory-items/" + itemNum + "/history",
+		"/api/v1/sync-status", "/api/v1/items", "/api/v1/items/PEG", "/api/v1/items/PEG/sales"} {
 		if code, _ := get(t, admin, p); code >= 400 {
 			t.Errorf("GET %s: %d", p, code)
 		}

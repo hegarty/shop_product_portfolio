@@ -39,7 +39,7 @@ func TestSummarize_WindowRollupsAndRetired(t *testing.T) {
 	if !s.Available || s.Loading || s.Backfilled != "1 Dec 2026" || s.Units != 10 || s.Removed != 2 || s.Net != "127.50" {
 		t.Errorf("totals: %+v", s)
 	}
-	if len(s.Months) != sales.Months || s.Earlier != 2 || s.Months[0].Label != "Mar 2024" || s.MaxUnits != 25 || s.Months[0].Removed != 1 {
+	if len(s.Months) != sales.Months || s.Earlier != 2 || s.Months[0].Label != "Mar 2024" || s.Months[0].Month != "2024-03" || s.MaxUnits != 25 || s.Months[0].Removed != 1 {
 		t.Errorf("window: %d months, %d earlier, first %+v, max %d", len(s.Months), s.Earlier, s.Months[0], s.MaxUnits)
 	}
 	if s.Channels[0].Share != "40%" || s.Channels[2].Net != "0.00" {
@@ -49,7 +49,7 @@ func TestSummarize_WindowRollupsAndRetired(t *testing.T) {
 	if search.Code != "search" || search.Units != 7 || search.Share != "70%" || search.Net != "70.00" || len(s.Rollups) != 4 {
 		t.Errorf("roll-ups: %+v", s.Rollups)
 	}
-	if len(s.Retired) != 2 || s.Retired[0].SKU != "OLD-SKU" || s.Retired[1].SKU != "PEG-UB-RD (no longer active)" || s.Retired[1].Net != "5.00" || s.RetiredUnits != 3 {
+	if len(s.Retired) != 2 || s.Retired[0].SKU != "OLD-SKU" || s.Retired[1].SKU != "PEG-UB-RD (no longer active)" || s.Retired[1].Code != "PEG-UB-RD" || !s.Retired[1].Inactive || s.Retired[0].Inactive || s.Retired[1].Net != "5.00" || s.RetiredUnits != 3 {
 		t.Errorf("retired: %+v, %d", s.Retired, s.RetiredUnits)
 	}
 }

@@ -124,6 +124,7 @@ type Item struct {
 	CostDisplay   string // 4 places
 	CostLabel     string
 	Current       *costs.CostRecord // the approved cost in use, nil when none
+	Margin        economics.Margin
 	MarginLabel   string
 	History       []costs.CostRecord
 	Relationships []suppliers.Relationship
@@ -163,7 +164,7 @@ func (r Reader) Item(ctx context.Context, id string) (*Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Item{Cost: u.Cost, CostDisplay: Display(u.Cost.Value), CostLabel: u.CostLabel, Current: rec, MarginLabel: u.MarginLabel,
+	return &Item{Cost: u.Cost, CostDisplay: Display(u.Cost.Value), CostLabel: u.CostLabel, Current: rec, Margin: u.Margin, MarginLabel: u.MarginLabel,
 		History: hist, Relationships: rels, Prices: prices, Price: price, PriceCur: priceCur}, nil
 }
 

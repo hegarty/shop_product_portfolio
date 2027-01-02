@@ -5,6 +5,47 @@ every session that changes state. Public repo: no store data, no secrets.
 
 **Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
 
+## API step 6a: read-only catalog, items and sales (2027-01-01; behind `API_ENABLED`; not deployed)
+Source: ADR 0012, plan section 2.2 and section 8 step 6. Step 6 is split in three:
+- **6a (this):** catalog, items, sales, sync status;
+- **6b:** SKU guideline, reservations, suppliers;
+- **6c:** bearer tokens for machine clients.
+
+What 6a adds:
+- **New operations in `api/openapi.yaml`:**
+  - `GET /products` (cursor over `catalog.ProductsAfter`; `cost=missing` and `supplier=`
+    need `finance:read`, else a 403 `finance_filter`);
+  - `GET /products/{id}`, `GET /inventory-items/{id}`, `GET /inventory-items/{id}/history`;
+  - `GET /sync-status`;
+  - `GET /items` (cursor and `q=`), `GET /items/{key}`, `GET /items/{key}/sales`.
+- **Same rules as the pages:** handlers call the same domain code, so the pages and the
+  API agree:
+  - `valuation.Value`, `valuation.Kit` and `valuation.Reader.Item` for costs;
+  - `items.GroupVariants`, `ApplyCosts` and `GrossMarginOf` for items;
+  - `sales.Summarize` for sales.
+
+  Cost fields, financials, net sales and the gross margin appear only with
+  `finance:read`, and are left out rather than null.
+- **Cursors** are opaque: base64url JSON of the store's keyset cursor. A foreign cursor
+  is a 400 `invalid_cursor`.
+- **Small domain additions:**
+  - `valuation.Item.Margin`;
+  - `sales.MonthRow.Month` (`YYYY-MM`), and `sales.SKURow.Code` and `Inactive` (machine
+    fields beside the display labels);
+  - `items.Group.Matches` (the `q` search).
+- **Not in 6a:** the list of ungrouped (loose) SKUs on `/items`. It's additive later.
+- **New tests:** `TestAPI_CatalogReads`, `TestAPI_ItemsAndSales`,
+  `TestAPI_EveryRouteByRole` (every route × every role, and no session). Every response
+  is validated against the spec. The reads-don't-write test covers every new route.
+  Matrix K4 and K5 are updated.
+- **Test fix: `internal/sales` leaked one embedded Postgres per run.** It had no
+  `TestMain`, so `testenv.Main` never stopped it.
+  - 24 orphaned instances, dating from 2026-12-29, used up the machine's System V shared
+    memory (`kern.sysv.shmmni` = 32), so `initdb` failed in later runs.
+  - I stopped them (SIGTERM; they were temp-dir test databases with no parent) and added
+    the `TestMain`. A full run now leaves none.
+- **`make verify`:** pass.
+
 ## API step 5: the API skeleton (2026-12-31; off unless `API_ENABLED=true`; not deployed)
 Source: ADR 0012 and the plan's section 8 step 5.
 - **`api/openapi.yaml`** (OpenAPI 3.1, hand-written): `GET /session`, the `Problem`,

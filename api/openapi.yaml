@@ -30,7 +30,217 @@ paths:
           $ref: "#/components/responses/Problem"
         "403":
           $ref: "#/components/responses/Problem"
+  /products:
+    get:
+      operationId: listProducts
+      summary: Products in the catalog list order (title ignoring case, then ID), a page at a time.
+      description: |
+        The cost filters reveal costs, so they need finance:read (403 otherwise). Cost
+        fields are present only with finance:read; they are left out, never null.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: cost
+          in: query
+          description: "missing: products with an active variant that has no current approved cost."
+          schema:
+            type: string
+            enum: [missing]
+        - name: supplier
+          in: query
+          description: Products with a variant the supplier has an open relationship with.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: One page of products.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /products/{id}:
+    get:
+      operationId: getProduct
+      summary: A product, its variants, their kit composition and, with finance:read, their costs and margins.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/ShopifyID"
+      responses:
+        "200":
+          description: The product.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /inventory-items/{id}:
+    get:
+      operationId: getInventoryItem
+      summary: An inventory item, its current stock per location and metric, its suppliers and, with finance:read, its financials.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/ShopifyID"
+      responses:
+        "200":
+          description: The inventory item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryItem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /inventory-items/{id}/history:
+    get:
+      operationId: getInventoryHistory
+      summary: Every recorded stock change point for the item, newest first.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/ShopifyID"
+      responses:
+        "200":
+          description: The history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryHistory"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /sync-status:
+    get:
+      operationId: getSyncStatus
+      summary: The latest catalog sync and the latest successful one. Read-only; a sync cannot be started from the API (ADR 0012, D6).
+      x-permission: catalog:read
+      responses:
+        "200":
+          description: The sync status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncStatus"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /items:
+    get:
+      operationId: listItems
+      summary: Items (SKU families, ADR 0011), by title then key, a page at a time, with stock at the configured location.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: q
+          in: query
+          description: Keeps items whose key, name, title or a variant's SKU contains this (any case).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /items/{key}:
+    get:
+      operationId: getItem
+      summary: An item, its variants across products and its totals; with finance:read, costs, stock value and unit margins.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/ItemKey"
+      responses:
+        "200":
+          description: The item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /items/{key}/sales:
+    get:
+      operationId: getItemSales
+      summary: The item's sales from shop_ingestor (read-only); net sales and the gross margin only with finance:read.
+      description: A separate request from the item, so stock shows first.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/ItemKey"
+      responses:
+        "200":
+          description: The item's sales.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemSales"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
 components:
+  parameters:
+    ItemKey:
+      name: key
+      in: path
+      required: true
+      description: The item key (SKU family), for example PEG or BRK-CAL-BKT.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      description: At most this many items, 1 to 200 (default 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      description: The nextCursor of the previous page; absent for the first page. Opaque.
+      schema:
+        type: string
+    ShopifyID:
+      name: id
+      in: path
+      required: true
+      description: The numeric part of the Shopify ID.
+      schema:
+        $ref: "#/components/schemas/ShopifyID"
   responses:
     Problem:
       description: An RFC 9457 problem.
@@ -102,6 +312,770 @@ components:
                 type: string
               message:
                 type: string
+    ShopifyID:
+      description: The numeric part of a Shopify ID (never a gid:// string).
+      type: string
+      pattern: ^\d{1,20}$
+    Supplier:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+    UnitCost:
+      description: |
+        The unit cost the precedence chose (ADR 0010): the latest approved purchase cost,
+        else Shopify's (unverified), else missing. Only with finance:read.
+      type: object
+      additionalProperties: false
+      required: [source]
+      properties:
+        source:
+          type: string
+          enum: [approved, shopify_unverified, missing]
+        cost:
+          $ref: "#/components/schemas/Money"
+        label:
+          description: Where the cost came from.
+          type: string
+    UnitMargin:
+      description: The estimated unit gross profit at the list price. Only with finance:read.
+      type: object
+      additionalProperties: false
+      required: [status, label]
+      properties:
+        status:
+          type: string
+          enum: [ok, missing_cost, missing_price, currency_mismatch, zero_price]
+        grossProfit:
+          $ref: "#/components/schemas/Money"
+        percent:
+          $ref: "#/components/schemas/Decimal"
+        label:
+          type: string
+    ProductPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductSummary"
+        nextCursor:
+          description: Absent on the last page.
+          type: string
+    ProductSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, vendor, status, kind, variantCount, skus, kitByName, removed]
+      properties:
+        id:
+          $ref: "#/components/schemas/ShopifyID"
+        title:
+          type: string
+        vendor:
+          type: string
+        status:
+          type: string
+        kind:
+          type: string
+          enum: [kit, multi-variant, standalone]
+        variantCount:
+          type: integer
+        skus:
+          description: Active variants' SKUs exactly as Shopify holds them; "" for a blank SKU.
+          type: array
+          items:
+            type: string
+        kitByName:
+          description: A SKU ends in -KIT. Naming only; not proof of a kit composition.
+          type: boolean
+        removed:
+          type: boolean
+        approvedVariants:
+          description: Variants with a current approved cost (finance:read only).
+          type: integer
+        latestCostDate:
+          description: The latest approved cost's date (finance:read only).
+          type: string
+          format: date
+        preferredSuppliers:
+          description: Preferred suppliers of its variants (finance:read only).
+          type: array
+          items:
+            type: string
+    Product:
+      type: object
+      additionalProperties: false
+      required: [id, handle, title, vendor, productType, status, firstSeenAt, lastSeenAt, removed, compositionFeed, variants]
+      properties:
+        id:
+          $ref: "#/components/schemas/ShopifyID"
+        handle:
+          type: string
+        title:
+          type: string
+        vendor:
+          type: string
+        productType:
+          type: string
+        status:
+          type: string
+        firstSeenAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        removed:
+          type: boolean
+        compositionFeed:
+          description: The latest successful sync read an authoritative kit composition.
+          type: boolean
+        variants:
+          type: array
+          items:
+            $ref: "#/components/schemas/Variant"
+    Variant:
+      type: object
+      additionalProperties: false
+      required: [id, title, position, options, sku, inventoryItemId, tracked, removed, kitByName, skuHistory, suppliers]
+      properties:
+        id:
+          $ref: "#/components/schemas/ShopifyID"
+        title:
+          type: string
+        position:
+          type: integer
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+        sku:
+          description: Exactly as Shopify holds it; "" when blank.
+          type: string
+        item:
+          description: The SKU family (item) key, when the SKU can be grouped.
+          type: string
+        price:
+          $ref: "#/components/schemas/Money"
+        inventoryItemId:
+          $ref: "#/components/schemas/ShopifyID"
+        tracked:
+          type: boolean
+        removed:
+          type: boolean
+        kitByName:
+          type: boolean
+        skuHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/SKUObservation"
+        suppliers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Supplier"
+        components:
+          description: The kit composition, when the variant is a kit parent with an authoritative composition.
+          type: array
+          items:
+            $ref: "#/components/schemas/KitComponent"
+        compositionSource:
+          type: string
+        compositionObservedAt:
+          type: string
+          format: date-time
+        unitCost:
+          $ref: "#/components/schemas/UnitCost"
+        margin:
+          $ref: "#/components/schemas/UnitMargin"
+        kitCost:
+          $ref: "#/components/schemas/KitCost"
+    KitComponent:
+      type: object
+      additionalProperties: false
+      required: [componentSku, quantity]
+      properties:
+        componentSku:
+          description: As the composition feed states it.
+          type: string
+        quantity:
+          type: integer
+        inventoryItemId:
+          $ref: "#/components/schemas/ShopifyID"
+        currentSku:
+          type: string
+        productTitle:
+          type: string
+        cost:
+          description: The component's unit cost by the precedence (finance:read only); absent when missing.
+          $ref: "#/components/schemas/Money"
+    KitCost:
+      description: The kit's cost from its components (finance:read only).
+      type: object
+      additionalProperties: false
+      required: [status, missing]
+      properties:
+        status:
+          type: string
+        total:
+          $ref: "#/components/schemas/Money"
+        missing:
+          description: Component SKUs whose cost or catalog item is missing.
+          type: array
+          items:
+            type: string
+    InventoryItem:
+      type: object
+      additionalProperties: false
+      required: [id, sku, variantTitle, productTitle, removed, levels, suppliers]
+      properties:
+        id:
+          $ref: "#/components/schemas/ShopifyID"
+        sku:
+          type: string
+        variantTitle:
+          type: string
+        productId:
+          $ref: "#/components/schemas/ShopifyID"
+        productTitle:
+          type: string
+        removed:
+          type: boolean
+        levels:
+          description: Every location and metric. "no_data" means never reported, which is not zero.
+          type: array
+          items:
+            $ref: "#/components/schemas/Level"
+        suppliers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Supplier"
+        financials:
+          $ref: "#/components/schemas/Financials"
+    Level:
+      type: object
+      additionalProperties: false
+      required: [locationId, locationName, metric, state]
+      properties:
+        locationId:
+          $ref: "#/components/schemas/ShopifyID"
+        locationName:
+          type: string
+        metric:
+          type: string
+          enum: [on_hand, available]
+        state:
+          description: reported (by the latest successful sync), not_reported (seen before, not in the latest sync) or no_data.
+          type: string
+          enum: [reported, not_reported, no_data]
+        quantity:
+          description: Absent when there is no data.
+          type: integer
+        lastConfirmedAt:
+          type: string
+          format: date-time
+        source:
+          type: string
+    InventoryHistory:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Observation"
+    Financials:
+      description: An inventory item's cost, margin, cost history, suppliers over time and price history (finance:read only).
+      type: object
+      additionalProperties: false
+      required: [unitCost, margin, costHistory, relationships, priceHistory]
+      properties:
+        unitCost:
+          $ref: "#/components/schemas/UnitCost"
+        margin:
+          $ref: "#/components/schemas/UnitMargin"
+        price:
+          $ref: "#/components/schemas/Money"
+        currentCostRecordId:
+          description: The approved cost record in use, when there is one.
+          type: integer
+          format: int64
+        costHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/CostRecord"
+        relationships:
+          type: array
+          items:
+            $ref: "#/components/schemas/Relationship"
+        priceHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/PricePoint"
+    CostRecord:
+      type: object
+      additionalProperties: false
+      required: [id, kind, supplier, invoiceId, invoiceNo, documentId, effectiveDate, recordedAt, currency, purchaseQty, conversion, inventoryQty, lineTotal, unitCost, approvedBy, approvedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        kind:
+          type: string
+          enum: [purchase, correction, credit]
+        supplier:
+          $ref: "#/components/schemas/Supplier"
+        invoiceId:
+          type: integer
+          format: int64
+        invoiceNo:
+          type: string
+        documentId:
+          type: integer
+          format: int64
+        effectiveDate:
+          type: string
+          format: date
+        recordedAt:
+          type: string
+          format: date-time
+        currency:
+          description: The invoice currency.
+          type: string
+        fxRate:
+          $ref: "#/components/schemas/Decimal"
+        purchaseQty:
+          $ref: "#/components/schemas/Decimal"
+        conversion:
+          description: Inventory units per purchase unit, as typed ("1", "10" or "1/2").
+          type: string
+        inventoryQty:
+          $ref: "#/components/schemas/Decimal"
+        lineTotal:
+          $ref: "#/components/schemas/Decimal"
+        unitCost:
+          description: Stored unit cost in the shop currency.
+          $ref: "#/components/schemas/Money"
+        reason:
+          type: string
+        supersedesId:
+          type: integer
+          format: int64
+        supersededBy:
+          type: integer
+          format: int64
+        approvedBy:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+    Relationship:
+      type: object
+      additionalProperties: false
+      required: [id, supplier, preferred, effectiveFrom, createdBy, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        supplier:
+          $ref: "#/components/schemas/Supplier"
+        preferred:
+          type: boolean
+        effectiveFrom:
+          type: string
+          format: date-time
+        effectiveTo:
+          description: Absent while the relationship is open.
+          type: string
+          format: date-time
+        sourceInvoiceId:
+          type: integer
+          format: int64
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        closedBy:
+          type: string
+    SyncStatus:
+      type: object
+      additionalProperties: false
+      required: [stale, compositionStatus]
+      properties:
+        lastSuccessAt:
+          description: When the last successful sync started.
+          type: string
+          format: date-time
+        lastFinishedAt:
+          type: string
+          format: date-time
+        lastStatus:
+          type: string
+        lastError:
+          type: string
+        stale:
+          description: No successful sync for longer than three sync intervals.
+          type: boolean
+        compositionStatus:
+          type: string
+        compositionSource:
+          type: string
+        source:
+          type: string
+    Option:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+    SKUObservation:
+      description: One value a variant's SKU has had.
+      type: object
+      additionalProperties: false
+      required: [sku, firstSeenAt, lastSeenAt]
+      properties:
+        sku:
+          type: string
+        firstSeenAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+    Observation:
+      description: One recorded stock change point.
+      type: object
+      additionalProperties: false
+      required: [locationId, locationName, metric, quantity, source, firstObservedAt, lastConfirmedAt]
+      properties:
+        locationId:
+          $ref: "#/components/schemas/ShopifyID"
+        locationName:
+          type: string
+        metric:
+          type: string
+          enum: [on_hand, available]
+        quantity:
+          type: integer
+        source:
+          type: string
+        firstObservedAt:
+          type: string
+          format: date-time
+        lastConfirmedAt:
+          type: string
+          format: date-time
+        sourceUpdatedAt:
+          type: string
+          format: date-time
+    PricePoint:
+      description: One recorded list price and Shopify cost.
+      type: object
+      additionalProperties: false
+      required: [observedAt]
+      properties:
+        price:
+          $ref: "#/components/schemas/Money"
+        shopifyCost:
+          $ref: "#/components/schemas/Money"
+        observedAt:
+          type: string
+          format: date-time
+    StockScope:
+      description: Which Shopify locations the stock covers (STOCK_LOCATION).
+      type: object
+      additionalProperties: false
+      required: [found, known]
+      properties:
+        location:
+          description: The configured location; absent means all locations.
+          type: string
+        found:
+          description: False when the configured location matches none; then nothing is counted.
+          type: boolean
+        known:
+          description: Every location name.
+          type: array
+          items:
+            type: string
+    Stock:
+      description: On hand and available; absent when no location reported the metric (no data, not zero).
+      type: object
+      additionalProperties: false
+      required: [stale]
+      properties:
+        onHand:
+          type: integer
+        available:
+          type: integer
+        stale:
+          description: Locations whose latest value the last sync did not confirm (shown elsewhere, not summed).
+          type: integer
+    ItemPage:
+      type: object
+      additionalProperties: false
+      required: [items, stock]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemSummary"
+        nextCursor:
+          type: string
+        stock:
+          $ref: "#/components/schemas/StockScope"
+    ItemSummary:
+      type: object
+      additionalProperties: false
+      required: [key, name, title, variantCount, productCount, stock]
+      properties:
+        key:
+          type: string
+        name:
+          description: The category and item segments spelled out.
+          type: string
+        title:
+          description: What the item is called (the words its product titles share).
+          type: string
+        variantCount:
+          type: integer
+        productCount:
+          type: integer
+        stock:
+          $ref: "#/components/schemas/Stock"
+    Item:
+      type: object
+      additionalProperties: false
+      required: [key, name, title, stock, totals, products, variants]
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        title:
+          type: string
+        stock:
+          $ref: "#/components/schemas/StockScope"
+        totals:
+          $ref: "#/components/schemas/ItemTotals"
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductRef"
+        variants:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemVariant"
+    ItemTotals:
+      type: object
+      additionalProperties: false
+      required: [variants, products, stock]
+      properties:
+        variants:
+          type: integer
+        products:
+          type: integer
+        stock:
+          $ref: "#/components/schemas/Stock"
+        minPrice:
+          $ref: "#/components/schemas/Money"
+        maxPrice:
+          $ref: "#/components/schemas/Money"
+        stockValue:
+          description: On hand × unit cost over the variants that have both (finance:read only).
+          $ref: "#/components/schemas/Money"
+        uncosted:
+          description: Variants with stock on hand and no cost (finance:read only).
+          type: integer
+        mixedCurrency:
+          description: A cost in another currency was left out of the value (finance:read only).
+          type: boolean
+        minCost:
+          description: The lowest unit cost over the variants that have one (finance:read only).
+          $ref: "#/components/schemas/Money"
+        maxCost:
+          $ref: "#/components/schemas/Money"
+        costSources:
+          description: Where those costs came from (finance:read only).
+          type: array
+          items:
+            type: string
+    ItemVariant:
+      type: object
+      additionalProperties: false
+      required: [id, sku, title, productId, productTitle, inventoryItemId, tracked, stock]
+      properties:
+        id:
+          $ref: "#/components/schemas/ShopifyID"
+        sku:
+          type: string
+        title:
+          type: string
+        productId:
+          $ref: "#/components/schemas/ShopifyID"
+        productTitle:
+          type: string
+        inventoryItemId:
+          $ref: "#/components/schemas/ShopifyID"
+        tracked:
+          type: boolean
+        fitment:
+          type: string
+        variation:
+          type: string
+        price:
+          $ref: "#/components/schemas/Money"
+        stock:
+          $ref: "#/components/schemas/Stock"
+        unitCost:
+          $ref: "#/components/schemas/UnitCost"
+        marginLabel:
+          description: The estimated unit gross profit (finance:read only).
+          type: string
+    ItemSales:
+      type: object
+      additionalProperties: false
+      required: [available]
+      properties:
+        available:
+          description: False when this environment has no sales source (shop_ingestor's tables); nothing else is then present.
+          type: boolean
+        loading:
+          description: The ingestor's backfill has not finished, so totals may be partial.
+          type: boolean
+        backfilledAt:
+          type: string
+          format: date-time
+        firstSaleAt:
+          type: string
+          format: date-time
+        lastSaleAt:
+          type: string
+          format: date-time
+        units:
+          description: Units kept.
+          type: integer
+        removedUnits:
+          description: Ordered, then refunded or removed.
+          type: integer
+        net:
+          description: Net sales (finance:read only).
+          $ref: "#/components/schemas/Money"
+        mixedCurrency:
+          type: boolean
+        months:
+          description: The last 24 months, oldest first.
+          type: array
+          items:
+            $ref: "#/components/schemas/MonthSales"
+        earlierMonths:
+          description: Months with sales before those listed.
+          type: integer
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelSales"
+        rollups:
+          description: Search, organic, paid (CPC) and social; overlapping views of the channels.
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelSales"
+        retired:
+          description: Sales under SKUs the item no longer has as active variants.
+          type: array
+          items:
+            $ref: "#/components/schemas/RetiredSales"
+        retiredUnits:
+          type: integer
+        grossMargin:
+          $ref: "#/components/schemas/GrossMargin"
+    ProductRef:
+      type: object
+      additionalProperties: false
+      required: [id, title]
+      properties:
+        id:
+          $ref: "#/components/schemas/ShopifyID"
+        title:
+          type: string
+    MonthSales:
+      type: object
+      additionalProperties: false
+      required: [month, units, removedUnits]
+      properties:
+        month:
+          description: YYYY-MM.
+          type: string
+          pattern: ^\d{4}-\d{2}$
+        units:
+          type: integer
+        removedUnits:
+          type: integer
+        net:
+          $ref: "#/components/schemas/Money"
+    RetiredSales:
+      type: object
+      additionalProperties: false
+      required: [sku, inactiveVariant, units]
+      properties:
+        sku:
+          type: string
+        inactiveVariant:
+          description: The catalog still has the variant, no longer active; otherwise the catalog never knew the SKU.
+          type: boolean
+        units:
+          type: integer
+        net:
+          $ref: "#/components/schemas/Money"
+    ChannelSales:
+      type: object
+      additionalProperties: false
+      required: [code, label, units, share]
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        units:
+          type: integer
+        share:
+          description: Of the item's units, as shown (for example "40%").
+          type: string
+        net:
+          $ref: "#/components/schemas/Money"
+    GrossMargin:
+      description: Gross margin on sales to date, over the units that have a cost (finance:read only).
+      type: object
+      additionalProperties: false
+      required: [amount, net, cost, costedUnits, uncostedUnits, partial, mixedCurrency]
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        percent:
+          $ref: "#/components/schemas/Decimal"
+        net:
+          $ref: "#/components/schemas/Money"
+        cost:
+          $ref: "#/components/schemas/Money"
+        costedUnits:
+          type: integer
+        uncostedUnits:
+          type: integer
+        partial:
+          type: boolean
+        mixedCurrency:
+          type: boolean
     Decimal:
       description: An exact decimal, as a string. Never a JSON number.
       type: string

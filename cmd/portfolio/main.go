@@ -117,7 +117,8 @@ func run() error {
 		log.Info("financial documents enabled", "bucket", cfg.DocumentsBucket, "extraction_models", cfg.ExtractionModels)
 	}
 	if cfg.APIEnabled {
-		srv.API = &api.Server{Now: time.Now, Log: log}
+		srv.API = &api.Server{Now: time.Now, Log: log, Catalog: srv.Catalog, Costs: srv.Costs, Suppliers: srv.Suppliers,
+			Finance: srv.FinanceEnabled, StaleAfter: srv.StaleAfter, StockLocation: srv.StockLocation, Sales: srv.Sales}
 		log.Info("json api enabled", "prefix", api.Prefix)
 	}
 	h, err := srv.Handler()
