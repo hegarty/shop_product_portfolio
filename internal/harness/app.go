@@ -103,7 +103,7 @@ func (e *Env) start(a *auth.Authenticator) *App {
 		ExtractionModels: []string{"fake-model", "other-model"},
 	}
 	srv.API = &api.Server{Now: e.Clock.Now, Log: srv.Log, Catalog: srv.Catalog, Costs: srv.Costs, Suppliers: srv.Suppliers, Finance: true,
-		StockLocation: srv.StockLocation, Sales: srv.Sales}
+		StockLocation: srv.StockLocation, Sales: srv.Sales, Reservations: srv.Reservations, ExtractionModels: srv.ExtractionModels}
 	h, err := srv.Handler()
 	if err != nil {
 		t.Fatal(err)

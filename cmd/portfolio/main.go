@@ -118,7 +118,8 @@ func run() error {
 	}
 	if cfg.APIEnabled {
 		srv.API = &api.Server{Now: time.Now, Log: log, Catalog: srv.Catalog, Costs: srv.Costs, Suppliers: srv.Suppliers,
-			Finance: srv.FinanceEnabled, StaleAfter: srv.StaleAfter, StockLocation: srv.StockLocation, Sales: srv.Sales}
+			Finance: srv.FinanceEnabled, StaleAfter: srv.StaleAfter, StockLocation: srv.StockLocation, Sales: srv.Sales,
+			Reservations: srv.Reservations, ExtractionModels: srv.ExtractionModels}
 		log.Info("json api enabled", "prefix", api.Prefix)
 	}
 	h, err := srv.Handler()

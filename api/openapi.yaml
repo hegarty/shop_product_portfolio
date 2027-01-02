@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Product Portfolio API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Product Portfolio's operator workflows and reads as JSON (ADR 0012).
     This file is the source of truth: the Go server code in internal/api is
@@ -210,8 +210,218 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+  /sku-guideline:
+    get:
+      operationId: getSKUGuideline
+      summary: The SKU guideline version the reservation workflow applies, its code tables and its decisions.
+      x-permission: catalog:read
+      responses:
+        "200":
+          description: The guideline.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SKUGuideline"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /sku-reservations:
+    get:
+      operationId: listSKUReservations
+      summary: SKU reservations, newest first, a page at a time.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of reservations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SKUReservationPage"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /sku-reservations/{id}:
+    get:
+      operationId: getSKUReservation
+      summary: One SKU reservation, with the variant it matched or the variants it conflicts with.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/RowID"
+      responses:
+        "200":
+          description: The reservation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SKUReservation"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /suppliers:
+    get:
+      operationId: listSuppliers
+      summary: Every supplier, by name.
+      x-permission: catalog:read
+      responses:
+        "200":
+          description: The suppliers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+  /suppliers/{id}:
+    get:
+      operationId: getSupplier
+      summary: One supplier.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/RowID"
+      responses:
+        "200":
+          description: The supplier.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRecord"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /suppliers/{id}/items:
+    get:
+      operationId: listSupplierItems
+      summary: The inventory items attached to a supplier, with the catalog's current SKU and titles.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/RowID"
+      responses:
+        "200":
+          description: The supplier's items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierItemList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /suppliers/{id}/aliases:
+    get:
+      operationId: listSupplierAliases
+      summary: The names that resolve to a supplier on invoices (ADR 0010). Only where cost intelligence is on (404 finance_disabled otherwise).
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/RowID"
+      responses:
+        "200":
+          description: The supplier's aliases.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierAliasList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /suppliers/{id}/relationships:
+    get:
+      operationId: listSupplierRelationships
+      summary: A supplier's effective-dated relationships with items, open first, with history (ADR 0010). Only where cost intelligence is on.
+      x-permission: catalog:read
+      parameters:
+        - $ref: "#/components/parameters/RowID"
+      responses:
+        "200":
+          description: The supplier's relationships.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierRelationshipList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /suppliers/{id}/invoices:
+    get:
+      operationId: listSupplierInvoices
+      summary: A supplier's approved invoices, newest first. Only where cost intelligence is on.
+      x-permission: finance:read
+      parameters:
+        - $ref: "#/components/parameters/RowID"
+      responses:
+        "200":
+          description: The supplier's invoices.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInvoiceList"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /extraction-models:
+    get:
+      operationId: listExtractionModels
+      summary: The models a document can be extracted with, the default first; empty where cost intelligence is off.
+      x-permission: catalog:read
+      responses:
+        "200":
+          description: The models.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionModelList"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
 components:
   parameters:
+    RowID:
+      name: id
+      in: path
+      required: true
+      description: This service's own row ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     ItemKey:
       name: key
       in: path
@@ -1091,3 +1301,373 @@ components:
           description: ISO 4217.
           type: string
           pattern: ^[A-Z]{3}$
+    GuidelineCode:
+      type: object
+      additionalProperties: false
+      required: [code, meaning]
+      properties:
+        code:
+          type: string
+        meaning:
+          type: string
+        note:
+          type: string
+    GuidelineDecision:
+      type: object
+      additionalProperties: false
+      required: [id, question]
+      properties:
+        id:
+          type: string
+        question:
+          type: string
+        evidence:
+          description: Open decisions only, why it is open.
+          type: string
+        outcome:
+          description: Closed decisions only.
+          type: string
+        decided:
+          description: Closed decisions only, the owner's decision date.
+          type: string
+          format: date
+    SKUGuideline:
+      type: object
+      additionalProperties: false
+      required: [version, baselineVersion, docUrl, categories, models, abbreviations, vendorNamespaces, filler, openDecisions, closedDecisions]
+      properties:
+        version:
+          description: The guideline version every reservation records.
+          type: string
+        baselineVersion:
+          type: string
+        docUrl:
+          type: string
+          format: uri
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuidelineCode"
+        models:
+          description: Fitment codes, in the order multiple models must appear.
+          type: array
+          items:
+            $ref: "#/components/schemas/GuidelineCode"
+        abbreviations:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuidelineCode"
+        vendorNamespaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuidelineCode"
+        filler:
+          description: Tokens the guideline says to leave out.
+          type: array
+          items:
+            type: string
+        openDecisions:
+          description: Inputs that depend on one of these are gated.
+          type: array
+          items:
+            $ref: "#/components/schemas/GuidelineDecision"
+        closedDecisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuidelineDecision"
+    SKUInput:
+      description: What an operator asked the guideline to build.
+      type: object
+      additionalProperties: false
+      required: [namespace, category, models, item, attributes, packQty, kit, kitBomConfirmed]
+      properties:
+        namespace:
+          description: Empty for house inventory, or a vendor namespace (MXW).
+          type: string
+        category:
+          type: string
+        models:
+          type: array
+          items:
+            type: string
+        item:
+          type: array
+          items:
+            type: string
+        attributes:
+          type: array
+          items:
+            type: string
+        packQty:
+          description: The multipack quantity; 0 when not a multipack.
+          type: integer
+          minimum: 0
+        kit:
+          type: boolean
+        kitBomConfirmed:
+          type: boolean
+    SKUCandidate:
+      description: A catalog variant that carries the reservation's SKU.
+      type: object
+      additionalProperties: false
+      required: [productTitle, sku]
+      properties:
+        variantId:
+          $ref: "#/components/schemas/ShopifyID"
+        inventoryItemId:
+          $ref: "#/components/schemas/ShopifyID"
+        productTitle:
+          type: string
+        sku:
+          type: string
+    SKUMatch:
+      description: The variant a reservation was reconciled to by the catalog sync.
+      type: object
+      additionalProperties: false
+      required: [variantId, inventoryItemId, matchedAt]
+      properties:
+        variantId:
+          $ref: "#/components/schemas/ShopifyID"
+        inventoryItemId:
+          $ref: "#/components/schemas/ShopifyID"
+        matchedAt:
+          type: string
+          format: date-time
+        currentSku:
+          description: The matched item's SKU now; it may have changed in Shopify since.
+          type: string
+        productTitle:
+          type: string
+    SKUReservation:
+      type: object
+      additionalProperties: false
+      required: [id, sku, guidelineVersion, input, status, reservedBy, reservedAt, conflicts]
+      properties:
+        id:
+          type: integer
+          format: int64
+        sku:
+          type: string
+        guidelineVersion:
+          type: string
+        input:
+          $ref: "#/components/schemas/SKUInput"
+        note:
+          type: string
+        status:
+          type: string
+          enum: [reserved, matched, conflict]
+        reservedBy:
+          type: string
+        reservedAt:
+          type: string
+          format: date-time
+        match:
+          $ref: "#/components/schemas/SKUMatch"
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SKUCandidate"
+    SKUReservationPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SKUReservation"
+        nextCursor:
+          type: string
+    SupplierRecord:
+      type: object
+      additionalProperties: false
+      required: [id, name, createdBy, createdAt, itemCount]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        contactEmail:
+          type: string
+        notes:
+          type: string
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        itemCount:
+          description: Inventory items attached to the supplier.
+          type: integer
+    SupplierList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierRecord"
+    SupplierItem:
+      type: object
+      additionalProperties: false
+      required: [inventoryItemId, removed, linkedBy, linkedAt]
+      properties:
+        inventoryItemId:
+          $ref: "#/components/schemas/ShopifyID"
+        sku:
+          type: string
+        variantTitle:
+          type: string
+        productId:
+          $ref: "#/components/schemas/ShopifyID"
+        productTitle:
+          type: string
+        removed:
+          description: The item is no longer in the Shopify catalog.
+          type: boolean
+        linkedBy:
+          type: string
+        linkedAt:
+          type: string
+          format: date-time
+    SupplierItemList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierItem"
+    SupplierAlias:
+      type: object
+      additionalProperties: false
+      required: [alias, createdBy, createdAt]
+      properties:
+        alias:
+          type: string
+        sourceDocumentId:
+          description: The document the alias was learned from, when there was one.
+          type: integer
+          format: int64
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    SupplierAliasList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierAlias"
+    SupplierRelationship:
+      type: object
+      additionalProperties: false
+      required: [id, inventoryItemId, preferred, effectiveFrom, createdBy, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        inventoryItemId:
+          $ref: "#/components/schemas/ShopifyID"
+        sku:
+          type: string
+        productTitle:
+          type: string
+        variantTitle:
+          type: string
+        preferred:
+          type: boolean
+        effectiveFrom:
+          type: string
+          format: date-time
+        effectiveTo:
+          description: Absent while the relationship is open.
+          type: string
+          format: date-time
+        sourceInvoiceId:
+          type: integer
+          format: int64
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        closedBy:
+          type: string
+    SupplierRelationshipList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierRelationship"
+    SupplierInvoice:
+      type: object
+      additionalProperties: false
+      required: [id, documentId, kind, number, date, total, approvedBy, approvedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        documentId:
+          type: integer
+          format: int64
+        kind:
+          type: string
+        number:
+          type: string
+        revision:
+          type: string
+        date:
+          type: string
+          format: date
+        subtotal:
+          $ref: "#/components/schemas/Money"
+        total:
+          $ref: "#/components/schemas/Money"
+        supersededById:
+          type: integer
+          format: int64
+        approvedBy:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+    SupplierInvoiceList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierInvoice"
+    ExtractionModel:
+      type: object
+      additionalProperties: false
+      required: [id, default]
+      properties:
+        id:
+          type: string
+        default:
+          description: New documents are extracted with this model.
+          type: boolean
+    ExtractionModelList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractionModel"

@@ -47,8 +47,10 @@ var domainErrors = []mapped{
 	{costs.ErrNotFound, http.StatusNotFound, "not_found"},
 	{suppliers.ErrNotFound, http.StatusNotFound, "not_found"},
 	{catalog.ErrNotFound, http.StatusNotFound, "not_found"},
+	{reservations.ErrNotFound, http.StatusNotFound, "not_found"},
 
 	{catalog.ErrInvalid, http.StatusBadRequest, "invalid_page"},
+	{reservations.ErrInvalidPage, http.StatusBadRequest, "invalid_page"},
 	{documents.ErrInvalid, http.StatusUnprocessableEntity, "invalid"},
 	{costs.ErrInvalid, http.StatusUnprocessableEntity, "invalid"},
 	{suppliers.ErrInvalid, http.StatusUnprocessableEntity, "invalid"},

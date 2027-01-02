@@ -206,6 +206,9 @@ func validate(t *testing.T, base string, req *http.Request, res *http.Response, 
 	}
 	route, params, err := router.FindRoute(req)
 	if err != nil {
+		if res.StatusCode == http.StatusNotFound { // a path the API does not have: the caller checks the problem
+			return
+		}
 		t.Fatalf("%s %s is not in the spec: %v", req.Method, req.URL.Path, err)
 	}
 	in := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route,
