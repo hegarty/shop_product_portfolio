@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/fixtures"
@@ -190,4 +191,54 @@ func TestReconcile_MatchesUnambiguousAndSurfacesConflicts(t *testing.T) {
 		t.Fatalf("conflict should resolve once unambiguous: %+v", bad)
 	}
 	_ = fixtures.ProdKit
+}
+
+// TestListAfter_PagesNewestFirst: reservations page by (reserved_at, id),
+// newest first, including ties on the time; each appears exactly once, and
+// one made between pages does not shift the next page.
+func TestListAfter_PagesNewestFirst(t *testing.T) {
+	e := harness.New(t)
+	e.Sync()
+	st, ctx := store(e), context.Background()
+	var want []int64
+	for i, attr := range []string{"200", "203", "210", "220", "230"} {
+		r, _, err := st.Reserve(ctx, reservations.Request{Input: skuguide.Input{Category: "BRK", Models: []string{"UB"}, Item: []string{"RTR"}, Attributes: []string{attr}},
+			IdempotencyKey: attr, Actor: "op"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append([]int64{r.ID}, want...)
+		if i%2 == 1 { // two at each instant: the ID breaks the tie
+			e.Clock.Advance(time.Minute)
+		}
+	}
+	page, next, err := st.ListAfter(ctx, nil, 2)
+	if err != nil || next == nil || len(page) != 2 {
+		t.Fatalf("first page: %v %v %d", err, next, len(page))
+	}
+	if _, _, err := st.Reserve(ctx, reservations.Request{Input: skuguide.Input{Category: "BRK", Models: []string{"UB"}, Item: []string{"RTR"}, Attributes: []string{"240"}},
+		IdempotencyKey: "late", Actor: "op"}); err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, r := range page {
+		got = append(got, r.ID)
+	}
+	for next != nil {
+		if page, next, err = st.ListAfter(ctx, next, 2); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range page {
+			got = append(got, r.ID)
+		}
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("pages %v, want %v", got, want)
+	}
+	if _, _, err := st.ListAfter(ctx, nil, 0); !errors.Is(err, reservations.ErrInvalidPage) {
+		t.Fatalf("limit 0: %v", err)
+	}
+	if _, err := st.Get(ctx, 999999); !errors.Is(err, reservations.ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
 }

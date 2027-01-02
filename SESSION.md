@@ -3,7 +3,39 @@
 Read [`docs/agent-brief.md`](docs/agent-brief.md) first. Update this file at the end of
 every session that changes state. Public repo: no store data, no secrets.
 
-**Last updated: 2026-12-30** (staging and production run `v20261229-70596ebb540d`: invoice rules B17–B20 and `prompt-v5` (ADR 0010, 0009), on top of item sales, unit cost and gross margin (ADR 0011), re-extraction with Claude Sonnet 5.6 (default) or Fable 5.2; schema version 7.)
+**Last updated: 2027-01-02** (staging and production run `v20270102-cc99b9dc7b6a` with `API_ENABLED=true`: the read-only JSON API of ADR 0012 step 6a, on top of invoice rules B17–B20, `prompt-v5`, item sales, unit cost and gross margin; schema version 7.)
+
+## API rollout and step 6b: guideline, reservations, suppliers (2027-01-02)
+**Rollout of 6a (checked live):**
+- `eks-prod` was recreated at 11:00 on 2027-01-02, so the kubeconfig was refreshed.
+- `v20270102-cc99b9dc7b6a` (`main` at `cc99b9d`, #65–#70) is arm64, checked in ECR. It
+  has no migration.
+- **Staging:** eks-prod-gitops#53 sets the image and `API_ENABLED=true`. Flux applied
+  `e71707a`. Signed out, `/readyz` is 200, `/api/v1/session` and `/api/v1/products` are
+  401 `unauthenticated` problems, and `/catalog` still redirects to sign-in.
+- **Production:** eks-prod-gitops#54, the same image and switch. Flux applied `d3b7d9f`.
+  The web, the extract worker and the sync CronJob run the new digest. Signed out, the
+  same checks pass. The owner has no staging account, so the signed-in check is the
+  owner's, in production.
+
+**What 6b adds:**
+- **Read operations:**
+  - `GET /sku-guideline` (`skuguide` version, tables and decisions);
+  - `GET /sku-reservations` (cursor, newest first) and `GET /sku-reservations/{id}`;
+  - `GET /suppliers`, `/suppliers/{id}` and `/suppliers/{id}/items`;
+  - `/suppliers/{id}/aliases` and `/relationships` (only with `FINANCE_ENABLED`, else a
+    404 `finance_disabled`, as on the page);
+  - `/suppliers/{id}/invoices` (`finance:read`);
+  - `GET /extraction-models`.
+- **Domain:** `reservations.ListAfter` (keyset on `(reserved_at, id)`),
+  `reservations.ErrNotFound` and `ErrInvalidPage`.
+- **Problems:** an unknown `/api/v1` path is now a 404 problem, not the plain-text 404.
+- **Still to come:** `POST /sku-reservations:preview` arrives with the first API writes
+  (step 9, which brings the CSRF check); 6c is bearer tokens.
+- **`make verify`:** pass.
+- **Tests:** `TestAPI_GuidelineAndReservations`, `TestAPI_SupplierReads`,
+  `TestListAfter_PagesNewestFirst`; the role test and the reads-don't-write test cover
+  the new routes. Matrix K4 updated.
 
 ## API step 6a: read-only catalog, items and sales (2027-01-01; behind `API_ENABLED`; not deployed)
 Source: ADR 0012, plan section 2.2 and section 8 step 6. Step 6 is split in three:

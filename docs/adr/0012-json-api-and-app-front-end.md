@@ -1,8 +1,7 @@
 # 0012: A JSON API and an app front end
 
-**Status:** Accepted 2026-12-31 (owner decisions D1–D12, all as recommended). Nothing is
-built yet: steps 2–4 of the plan (domain moves, keyset paging; #65, #66, #67) landed
-before this ADR, and the API starts with step 5. Plan:
+**Status:** Accepted 2026-12-31 (owner decisions D1–D12, all as recommended). Progress
+is in the steps table at the end. Plan:
 `shop_docs/docs/plans/api-and-app-frontend.md` (shop_docs#35), referred to below as "the
 plan".
 
@@ -177,10 +176,10 @@ entry.
 
 | # | Step | Status |
 |---|---|---|
-| 1 | This ADR; matrix section K reserved | this PR |
+| 1 | This ADR; matrix section K reserved | merged (#68) |
 | 2–4 | Domain moves and keyset paging | merged (#65, #66, #67) |
-| 5 | API skeleton: `api/openapi.yaml`, generation, `internal/api`, problems, `GET /session`, spec checks, `AllowedAPIWrites` (empty), `API_ENABLED` | |
-| 6 | Read-only API | |
+| 5 | API skeleton: `api/openapi.yaml`, generation, `internal/api`, problems, `GET /session`, spec checks, `AllowedAPIWrites` (empty), `API_ENABLED` | merged (#69) |
+| 6 | Read-only API | 6a merged (#70), on in staging and production (eks-prod-gitops#53, #54); 6b this PR; 6c bearer tokens |
 | 7 | App shell under `/app/`, design-reference page (D8) | |
 | 8 | Migration: `api_idempotency`, job runs (D1, D3) | |
 | 9 | Document API | |

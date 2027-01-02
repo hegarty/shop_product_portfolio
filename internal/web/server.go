@@ -190,6 +190,16 @@ func (s *Server) Handler() (http.Handler, error) {
 		}
 		mux.Handle(rt.Method+" "+rt.Pattern, s.wrap(rt))
 	}
+	if s.API != nil {
+		// Any other /api/v1 path is a problem too, not the plain-text 404.
+		mux.HandleFunc(api.Prefix+"/", func(w http.ResponseWriter, r *http.Request) {
+			if !s.allowedHost(r.Host) {
+				api.WriteProblem(w, r, http.StatusMisdirectedRequest, "unknown_host", "")
+				return
+			}
+			api.WriteProblem(w, r, http.StatusNotFound, "not_found", "No such API resource.")
+		})
+	}
 	formAction := "'self'"
 	if s.OIDC != nil {
 		// The logout form's response redirects to the provider's

@@ -20,6 +20,7 @@ import (
 	"github.com/hegarty/shop_product_portfolio/internal/auth"
 	"github.com/hegarty/shop_product_portfolio/internal/catalog"
 	"github.com/hegarty/shop_product_portfolio/internal/costs"
+	"github.com/hegarty/shop_product_portfolio/internal/reservations"
 	"github.com/hegarty/shop_product_portfolio/internal/sales"
 	"github.com/hegarty/shop_product_portfolio/internal/suppliers"
 )
@@ -43,6 +44,11 @@ type Server struct {
 	// Sales reads shop_ingestor's orders, read-only (ADR 0011); nil means
 	// no sales source.
 	Sales *sales.Reader
+	// Reservations is SKU reservation workflow 1's store.
+	Reservations *reservations.Store
+	// ExtractionModels are the models a document can be extracted with,
+	// the default first (EXTRACTION_MODELS).
+	ExtractionModels []string
 	// StaleAfter marks the catalog stale when the last successful sync is
 	// older than this (default 2 h).
 	StaleAfter time.Duration
@@ -76,6 +82,16 @@ func (s *Server) Routes() []Route {
 		{Method: "GET", Pattern: Prefix + "/items", Perm: auth.CatalogRead, Handle: with(h.ListItems)},
 		{Method: "GET", Pattern: Prefix + "/items/{key}", Perm: auth.CatalogRead, Handle: with(h.GetItem)},
 		{Method: "GET", Pattern: Prefix + "/items/{key}/sales", Perm: auth.CatalogRead, Handle: with(h.GetItemSales)},
+		{Method: "GET", Pattern: Prefix + "/sku-guideline", Perm: auth.CatalogRead, Handle: with(h.GetSKUGuideline)},
+		{Method: "GET", Pattern: Prefix + "/sku-reservations", Perm: auth.CatalogRead, Handle: with(h.ListSKUReservations)},
+		{Method: "GET", Pattern: Prefix + "/sku-reservations/{id}", Perm: auth.CatalogRead, Handle: with(h.GetSKUReservation)},
+		{Method: "GET", Pattern: Prefix + "/suppliers", Perm: auth.CatalogRead, Handle: with(h.ListSuppliers)},
+		{Method: "GET", Pattern: Prefix + "/suppliers/{id}", Perm: auth.CatalogRead, Handle: with(h.GetSupplier)},
+		{Method: "GET", Pattern: Prefix + "/suppliers/{id}/items", Perm: auth.CatalogRead, Handle: with(h.ListSupplierItems)},
+		{Method: "GET", Pattern: Prefix + "/suppliers/{id}/aliases", Perm: auth.CatalogRead, Handle: with(h.ListSupplierAliases)},
+		{Method: "GET", Pattern: Prefix + "/suppliers/{id}/relationships", Perm: auth.CatalogRead, Handle: with(h.ListSupplierRelationships)},
+		{Method: "GET", Pattern: Prefix + "/suppliers/{id}/invoices", Perm: auth.FinanceRead, Handle: with(h.ListSupplierInvoices)},
+		{Method: "GET", Pattern: Prefix + "/extraction-models", Perm: auth.CatalogRead, Handle: with(h.ListExtractionModels)},
 	}
 }
 

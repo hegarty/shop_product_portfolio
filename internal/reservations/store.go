@@ -27,7 +27,13 @@ var (
 	ErrAlreadyInShopify    = errors.New("the SKU already exists (or existed) in the Shopify catalog")
 	ErrAlreadyReserved     = errors.New("the SKU is already reserved")
 	ErrIdempotencyMismatch = errors.New("this form was already submitted with different values; reload and try again")
+	ErrNotFound            = errors.New("reservation not found")
+	// ErrInvalidPage is a page size out of range.
+	ErrInvalidPage = errors.New("reservations: invalid page request")
 )
+
+// MaxPage is the largest page ListAfter returns.
+const MaxPage = 200
 
 // Reservation is a stored reservation.
 type Reservation struct {
@@ -214,14 +220,51 @@ func scan(row pgx.Row) (Reservation, error) {
 	return r, nil
 }
 
-// Get returns one reservation.
+// Get returns one reservation, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, id int64) (Reservation, error) {
-	return scan(s.Pool.QueryRow(ctx, selectReservation+` WHERE r.tenant_id=$1 AND r.id=$2`, s.Tenant, id))
+	r, err := scan(s.Pool.QueryRow(ctx, selectReservation+` WHERE r.tenant_id=$1 AND r.id=$2`, s.Tenant, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	return r, err
+}
+
+// Cursor is the position after a reservation in the list order (newest
+// first): the last row's ReservedAt and ID.
+type Cursor struct {
+	At time.Time
+	ID int64
+}
+
+// ListAfter returns up to limit reservations after the cursor (nil for the
+// first page), newest first, and the next page's cursor (nil on the last).
+// Paging is by key, so a reservation made between pages neither repeats
+// nor skips another. limit is 1 to MaxPage.
+func (s *Store) ListAfter(ctx context.Context, after *Cursor, limit int) ([]Reservation, *Cursor, error) {
+	if limit < 1 || limit > MaxPage {
+		return nil, nil, ErrInvalidPage
+	}
+	where, args := ` WHERE r.tenant_id=$1`, []any{s.Tenant, limit + 1}
+	if after != nil {
+		where += ` AND (r.reserved_at, r.id) < ($3, $4)`
+		args = append(args, after.At, after.ID)
+	}
+	out, err := s.query(ctx, selectReservation+where+` ORDER BY r.reserved_at DESC, r.id DESC LIMIT $2`, args...)
+	if err != nil || len(out) <= limit {
+		return out, nil, err
+	}
+	out = out[:limit]
+	last := out[limit-1]
+	return out, &Cursor{At: last.ReservedAt, ID: last.ID}, nil
 }
 
 // List returns reservations, newest first.
 func (s *Store) List(ctx context.Context, limit int) ([]Reservation, error) {
-	rows, err := s.Pool.Query(ctx, selectReservation+` WHERE r.tenant_id=$1 ORDER BY r.reserved_at DESC, r.id DESC LIMIT $2`, s.Tenant, limit)
+	return s.query(ctx, selectReservation+` WHERE r.tenant_id=$1 ORDER BY r.reserved_at DESC, r.id DESC LIMIT $2`, s.Tenant, limit)
+}
+
+func (s *Store) query(ctx context.Context, sql string, args ...any) ([]Reservation, error) {
+	rows, err := s.Pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}

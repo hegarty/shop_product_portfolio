@@ -116,6 +116,27 @@ func (e ProductSummaryKind) Valid() bool {
 	}
 }
 
+// Defines values for SKUReservationStatus.
+const (
+	Conflict SKUReservationStatus = "conflict"
+	Matched  SKUReservationStatus = "matched"
+	Reserved SKUReservationStatus = "reserved"
+)
+
+// Valid indicates whether the value is a known member of the SKUReservationStatus enum.
+func (e SKUReservationStatus) Valid() bool {
+	switch e {
+	case Conflict:
+		return true
+	case Matched:
+		return true
+	case Reserved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UnitCostSource.
 const (
 	UnitCostSourceApproved          UnitCostSource = "approved"
@@ -234,6 +255,18 @@ type CostRecordKind string
 // Decimal An exact decimal, as a string. Never a JSON number.
 type Decimal = string
 
+// ExtractionModel defines model for ExtractionModel.
+type ExtractionModel struct {
+	// Default New documents are extracted with this model.
+	Default bool   `json:"default"`
+	Id      string `json:"id"`
+}
+
+// ExtractionModelList defines model for ExtractionModelList.
+type ExtractionModelList struct {
+	Items []ExtractionModel `json:"items"`
+}
+
 // Financials An inventory item's cost, margin, cost history, suppliers over time and price history (finance:read only).
 type Financials struct {
 	CostHistory []CostRecord `json:"costHistory"`
@@ -264,6 +297,27 @@ type GrossMargin struct {
 	// Percent An exact decimal, as a string. Never a JSON number.
 	Percent       *Decimal `json:"percent,omitempty"`
 	UncostedUnits int      `json:"uncostedUnits"`
+}
+
+// GuidelineCode defines model for GuidelineCode.
+type GuidelineCode struct {
+	Code    string  `json:"code"`
+	Meaning string  `json:"meaning"`
+	Note    *string `json:"note,omitempty"`
+}
+
+// GuidelineDecision defines model for GuidelineDecision.
+type GuidelineDecision struct {
+	// Decided Closed decisions only, the owner's decision date.
+	Decided *openapi_types.Date `json:"decided,omitempty"`
+
+	// Evidence Open decisions only, why it is open.
+	Evidence *string `json:"evidence,omitempty"`
+	Id       string  `json:"id"`
+
+	// Outcome Closed decisions only.
+	Outcome  *string `json:"outcome,omitempty"`
+	Question string  `json:"question"`
 }
 
 // InventoryHistory defines model for InventoryHistory.
@@ -629,11 +683,101 @@ type RetiredSales struct {
 	Units           int    `json:"units"`
 }
 
+// SKUCandidate A catalog variant that carries the reservation's SKU.
+type SKUCandidate struct {
+	// InventoryItemId The numeric part of a Shopify ID (never a gid:// string).
+	InventoryItemId *ShopifyID `json:"inventoryItemId,omitempty"`
+	ProductTitle    string     `json:"productTitle"`
+	Sku             string     `json:"sku"`
+
+	// VariantId The numeric part of a Shopify ID (never a gid:// string).
+	VariantId *ShopifyID `json:"variantId,omitempty"`
+}
+
+// SKUGuideline defines model for SKUGuideline.
+type SKUGuideline struct {
+	Abbreviations   []GuidelineCode     `json:"abbreviations"`
+	BaselineVersion string              `json:"baselineVersion"`
+	Categories      []GuidelineCode     `json:"categories"`
+	ClosedDecisions []GuidelineDecision `json:"closedDecisions"`
+	DocUrl          string              `json:"docUrl"`
+
+	// Filler Tokens the guideline says to leave out.
+	Filler []string `json:"filler"`
+
+	// Models Fitment codes, in the order multiple models must appear.
+	Models []GuidelineCode `json:"models"`
+
+	// OpenDecisions Inputs that depend on one of these are gated.
+	OpenDecisions    []GuidelineDecision `json:"openDecisions"`
+	VendorNamespaces []GuidelineCode     `json:"vendorNamespaces"`
+
+	// Version The guideline version every reservation records.
+	Version string `json:"version"`
+}
+
+// SKUInput What an operator asked the guideline to build.
+type SKUInput struct {
+	Attributes      []string `json:"attributes"`
+	Category        string   `json:"category"`
+	Item            []string `json:"item"`
+	Kit             bool     `json:"kit"`
+	KitBomConfirmed bool     `json:"kitBomConfirmed"`
+	Models          []string `json:"models"`
+
+	// Namespace Empty for house inventory, or a vendor namespace (MXW).
+	Namespace string `json:"namespace"`
+
+	// PackQty The multipack quantity; 0 when not a multipack.
+	PackQty int `json:"packQty"`
+}
+
+// SKUMatch The variant a reservation was reconciled to by the catalog sync.
+type SKUMatch struct {
+	// CurrentSku The matched item's SKU now; it may have changed in Shopify since.
+	CurrentSku *string `json:"currentSku,omitempty"`
+
+	// InventoryItemId The numeric part of a Shopify ID (never a gid:// string).
+	InventoryItemId ShopifyID `json:"inventoryItemId"`
+	MatchedAt       time.Time `json:"matchedAt"`
+	ProductTitle    *string   `json:"productTitle,omitempty"`
+
+	// VariantId The numeric part of a Shopify ID (never a gid:// string).
+	VariantId ShopifyID `json:"variantId"`
+}
+
 // SKUObservation One value a variant's SKU has had.
 type SKUObservation struct {
 	FirstSeenAt time.Time `json:"firstSeenAt"`
 	LastSeenAt  time.Time `json:"lastSeenAt"`
 	Sku         string    `json:"sku"`
+}
+
+// SKUReservation defines model for SKUReservation.
+type SKUReservation struct {
+	Conflicts        []SKUCandidate `json:"conflicts"`
+	GuidelineVersion string         `json:"guidelineVersion"`
+	Id               int64          `json:"id"`
+
+	// Input What an operator asked the guideline to build.
+	Input SKUInput `json:"input"`
+
+	// Match The variant a reservation was reconciled to by the catalog sync.
+	Match      *SKUMatch            `json:"match,omitempty"`
+	Note       *string              `json:"note,omitempty"`
+	ReservedAt time.Time            `json:"reservedAt"`
+	ReservedBy string               `json:"reservedBy"`
+	Sku        string               `json:"sku"`
+	Status     SKUReservationStatus `json:"status"`
+}
+
+// SKUReservationStatus defines model for SKUReservation.Status.
+type SKUReservationStatus string
+
+// SKUReservationPage defines model for SKUReservationPage.
+type SKUReservationPage struct {
+	Items      []SKUReservation `json:"items"`
+	NextCursor *string          `json:"nextCursor,omitempty"`
 }
 
 // Session defines model for Session.
@@ -680,6 +824,106 @@ type StockScope struct {
 type Supplier struct {
 	Id   int64  `json:"id"`
 	Name string `json:"name"`
+}
+
+// SupplierAlias defines model for SupplierAlias.
+type SupplierAlias struct {
+	Alias     string    `json:"alias"`
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy"`
+
+	// SourceDocumentId The document the alias was learned from, when there was one.
+	SourceDocumentId *int64 `json:"sourceDocumentId,omitempty"`
+}
+
+// SupplierAliasList defines model for SupplierAliasList.
+type SupplierAliasList struct {
+	Items []SupplierAlias `json:"items"`
+}
+
+// SupplierInvoice defines model for SupplierInvoice.
+type SupplierInvoice struct {
+	ApprovedAt     time.Time          `json:"approvedAt"`
+	ApprovedBy     string             `json:"approvedBy"`
+	Date           openapi_types.Date `json:"date"`
+	DocumentId     int64              `json:"documentId"`
+	Id             int64              `json:"id"`
+	Kind           string             `json:"kind"`
+	Number         string             `json:"number"`
+	Revision       *string            `json:"revision,omitempty"`
+	Subtotal       *Money             `json:"subtotal,omitempty"`
+	SupersededById *int64             `json:"supersededById,omitempty"`
+	Total          Money              `json:"total"`
+}
+
+// SupplierInvoiceList defines model for SupplierInvoiceList.
+type SupplierInvoiceList struct {
+	Items []SupplierInvoice `json:"items"`
+}
+
+// SupplierItem defines model for SupplierItem.
+type SupplierItem struct {
+	// InventoryItemId The numeric part of a Shopify ID (never a gid:// string).
+	InventoryItemId ShopifyID `json:"inventoryItemId"`
+	LinkedAt        time.Time `json:"linkedAt"`
+	LinkedBy        string    `json:"linkedBy"`
+
+	// ProductId The numeric part of a Shopify ID (never a gid:// string).
+	ProductId    *ShopifyID `json:"productId,omitempty"`
+	ProductTitle *string    `json:"productTitle,omitempty"`
+
+	// Removed The item is no longer in the Shopify catalog.
+	Removed      bool    `json:"removed"`
+	Sku          *string `json:"sku,omitempty"`
+	VariantTitle *string `json:"variantTitle,omitempty"`
+}
+
+// SupplierItemList defines model for SupplierItemList.
+type SupplierItemList struct {
+	Items []SupplierItem `json:"items"`
+}
+
+// SupplierList defines model for SupplierList.
+type SupplierList struct {
+	Items []SupplierRecord `json:"items"`
+}
+
+// SupplierRecord defines model for SupplierRecord.
+type SupplierRecord struct {
+	ContactEmail *string   `json:"contactEmail,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	CreatedBy    string    `json:"createdBy"`
+	Id           int64     `json:"id"`
+
+	// ItemCount Inventory items attached to the supplier.
+	ItemCount int     `json:"itemCount"`
+	Name      string  `json:"name"`
+	Notes     *string `json:"notes,omitempty"`
+}
+
+// SupplierRelationship defines model for SupplierRelationship.
+type SupplierRelationship struct {
+	ClosedBy      *string   `json:"closedBy,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	CreatedBy     string    `json:"createdBy"`
+	EffectiveFrom time.Time `json:"effectiveFrom"`
+
+	// EffectiveTo Absent while the relationship is open.
+	EffectiveTo *time.Time `json:"effectiveTo,omitempty"`
+	Id          int64      `json:"id"`
+
+	// InventoryItemId The numeric part of a Shopify ID (never a gid:// string).
+	InventoryItemId ShopifyID `json:"inventoryItemId"`
+	Preferred       bool      `json:"preferred"`
+	ProductTitle    *string   `json:"productTitle,omitempty"`
+	Sku             *string   `json:"sku,omitempty"`
+	SourceInvoiceId *int64    `json:"sourceInvoiceId,omitempty"`
+	VariantTitle    *string   `json:"variantTitle,omitempty"`
+}
+
+// SupplierRelationshipList defines model for SupplierRelationshipList.
+type SupplierRelationshipList struct {
+	Items []SupplierRelationship `json:"items"`
 }
 
 // SyncStatus defines model for SyncStatus.
@@ -772,6 +1016,9 @@ type ItemKey = string
 // Limit defines model for Limit.
 type Limit = int
 
+// RowID defines model for RowID.
+type RowID = int64
+
 // ListItemsParams defines parameters for ListItems.
 type ListItemsParams struct {
 	// Limit At most this many items, 1 to 200 (default 50).
@@ -802,8 +1049,20 @@ type ListProductsParams struct {
 // ListProductsParamsCost defines parameters for ListProducts.
 type ListProductsParamsCost string
 
+// ListSKUReservationsParams defines parameters for ListSKUReservations.
+type ListSKUReservationsParams struct {
+	// Limit At most this many items, 1 to 200 (default 50).
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The nextCursor of the previous page; absent for the first page. Opaque.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListExtractionModels The models a document can be extracted with, the default first; empty where cost intelligence is off.
+	// (GET /extraction-models)
+	ListExtractionModels(w http.ResponseWriter, r *http.Request)
 	// GetInventoryItem An inventory item, its current stock per location and metric, its suppliers and, with finance:read, its financials.
 	// (GET /inventory-items/{id})
 	GetInventoryItem(w http.ResponseWriter, r *http.Request, id ShopifyID)
@@ -828,6 +1087,33 @@ type ServerInterface interface {
 	// GetSession The signed-in operator, their permissions, when the session ends and its CSRF token.
 	// (GET /session)
 	GetSession(w http.ResponseWriter, r *http.Request)
+	// GetSKUGuideline The SKU guideline version the reservation workflow applies, its code tables and its decisions.
+	// (GET /sku-guideline)
+	GetSKUGuideline(w http.ResponseWriter, r *http.Request)
+	// ListSKUReservations SKU reservations, newest first, a page at a time.
+	// (GET /sku-reservations)
+	ListSKUReservations(w http.ResponseWriter, r *http.Request, params ListSKUReservationsParams)
+	// GetSKUReservation One SKU reservation, with the variant it matched or the variants it conflicts with.
+	// (GET /sku-reservations/{id})
+	GetSKUReservation(w http.ResponseWriter, r *http.Request, id RowID)
+	// ListSuppliers Every supplier, by name.
+	// (GET /suppliers)
+	ListSuppliers(w http.ResponseWriter, r *http.Request)
+	// GetSupplier One supplier.
+	// (GET /suppliers/{id})
+	GetSupplier(w http.ResponseWriter, r *http.Request, id RowID)
+	// ListSupplierAliases The names that resolve to a supplier on invoices (ADR 0010). Only where cost intelligence is on (404 finance_disabled otherwise).
+	// (GET /suppliers/{id}/aliases)
+	ListSupplierAliases(w http.ResponseWriter, r *http.Request, id RowID)
+	// ListSupplierInvoices A supplier's approved invoices, newest first. Only where cost intelligence is on.
+	// (GET /suppliers/{id}/invoices)
+	ListSupplierInvoices(w http.ResponseWriter, r *http.Request, id RowID)
+	// ListSupplierItems The inventory items attached to a supplier, with the catalog's current SKU and titles.
+	// (GET /suppliers/{id}/items)
+	ListSupplierItems(w http.ResponseWriter, r *http.Request, id RowID)
+	// ListSupplierRelationships A supplier's effective-dated relationships with items, open first, with history (ADR 0010). Only where cost intelligence is on.
+	// (GET /suppliers/{id}/relationships)
+	ListSupplierRelationships(w http.ResponseWriter, r *http.Request, id RowID)
 	// GetSyncStatus The latest catalog sync and the latest successful one. Read-only; a sync cannot be started from the API (ADR 0012, D6).
 	// (GET /sync-status)
 	GetSyncStatus(w http.ResponseWriter, r *http.Request)
@@ -841,6 +1127,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListExtractionModels operation middleware
+func (siw *ServerInterfaceWrapper) ListExtractionModels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListExtractionModels(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetInventoryItem operation middleware
 func (siw *ServerInterfaceWrapper) GetInventoryItem(w http.ResponseWriter, r *http.Request) {
@@ -1117,6 +1417,236 @@ func (siw *ServerInterfaceWrapper) GetSession(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetSKUGuideline operation middleware
+func (siw *ServerInterfaceWrapper) GetSKUGuideline(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSKUGuideline(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSKUReservations operation middleware
+func (siw *ServerInterfaceWrapper) ListSKUReservations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSKUReservationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSKUReservations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSKUReservation operation middleware
+func (siw *ServerInterfaceWrapper) GetSKUReservation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id RowID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSKUReservation(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSuppliers operation middleware
+func (siw *ServerInterfaceWrapper) ListSuppliers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSuppliers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSupplier operation middleware
+func (siw *ServerInterfaceWrapper) GetSupplier(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id RowID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSupplier(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSupplierAliases operation middleware
+func (siw *ServerInterfaceWrapper) ListSupplierAliases(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id RowID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSupplierAliases(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSupplierInvoices operation middleware
+func (siw *ServerInterfaceWrapper) ListSupplierInvoices(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id RowID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSupplierInvoices(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSupplierItems operation middleware
+func (siw *ServerInterfaceWrapper) ListSupplierItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id RowID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSupplierItems(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSupplierRelationships operation middleware
+func (siw *ServerInterfaceWrapper) ListSupplierRelationships(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id RowID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSupplierRelationships(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSyncStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetSyncStatus(w http.ResponseWriter, r *http.Request) {
 
@@ -1260,11 +1790,72 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/items", wrapper.ListItems)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/items/{key}", wrapper.GetItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/items/{key}/sales", wrapper.GetItemSales)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sku-guideline", wrapper.GetSKUGuideline)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sku-reservations", wrapper.ListSKUReservations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sku-reservations/{id}", wrapper.GetSKUReservation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/suppliers", wrapper.ListSuppliers)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/suppliers/{id}", wrapper.GetSupplier)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/suppliers/{id}/items", wrapper.ListSupplierItems)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/suppliers/{id}/aliases", wrapper.ListSupplierAliases)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/suppliers/{id}/relationships", wrapper.ListSupplierRelationships)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/suppliers/{id}/invoices", wrapper.ListSupplierInvoices)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/extraction-models", wrapper.ListExtractionModels)
 
 	return m
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type ListExtractionModelsRequestObject struct {
+}
+
+type ListExtractionModelsResponseObject interface {
+	VisitListExtractionModelsResponse(w http.ResponseWriter) error
+}
+
+type ListExtractionModels200JSONResponse ExtractionModelList
+
+func (response ListExtractionModels200JSONResponse) VisitListExtractionModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListExtractionModels401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListExtractionModels401ApplicationProblemPlusJSONResponse) VisitListExtractionModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListExtractionModels403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListExtractionModels403ApplicationProblemPlusJSONResponse) VisitListExtractionModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetInventoryItemRequestObject struct {
 	Id ShopifyID `json:"id"`
@@ -1779,6 +2370,654 @@ func (response GetSession403ApplicationProblemPlusJSONResponse) VisitGetSessionR
 	return err
 }
 
+type GetSKUGuidelineRequestObject struct {
+}
+
+type GetSKUGuidelineResponseObject interface {
+	VisitGetSKUGuidelineResponse(w http.ResponseWriter) error
+}
+
+type GetSKUGuideline200JSONResponse SKUGuideline
+
+func (response GetSKUGuideline200JSONResponse) VisitGetSKUGuidelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSKUGuideline401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetSKUGuideline401ApplicationProblemPlusJSONResponse) VisitGetSKUGuidelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSKUGuideline403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSKUGuideline403ApplicationProblemPlusJSONResponse) VisitGetSKUGuidelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSKUReservationsRequestObject struct {
+	Params ListSKUReservationsParams
+}
+
+type ListSKUReservationsResponseObject interface {
+	VisitListSKUReservationsResponse(w http.ResponseWriter) error
+}
+
+type ListSKUReservations200JSONResponse SKUReservationPage
+
+func (response ListSKUReservations200JSONResponse) VisitListSKUReservationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSKUReservations400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSKUReservations400ApplicationProblemPlusJSONResponse) VisitListSKUReservationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSKUReservations401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSKUReservations401ApplicationProblemPlusJSONResponse) VisitListSKUReservationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSKUReservations403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSKUReservations403ApplicationProblemPlusJSONResponse) VisitListSKUReservationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSKUReservationRequestObject struct {
+	Id RowID `json:"id"`
+}
+
+type GetSKUReservationResponseObject interface {
+	VisitGetSKUReservationResponse(w http.ResponseWriter) error
+}
+
+type GetSKUReservation200JSONResponse SKUReservation
+
+func (response GetSKUReservation200JSONResponse) VisitGetSKUReservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSKUReservation400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetSKUReservation400ApplicationProblemPlusJSONResponse) VisitGetSKUReservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSKUReservation401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSKUReservation401ApplicationProblemPlusJSONResponse) VisitGetSKUReservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSKUReservation403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSKUReservation403ApplicationProblemPlusJSONResponse) VisitGetSKUReservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSKUReservation404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSKUReservation404ApplicationProblemPlusJSONResponse) VisitGetSKUReservationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSuppliersRequestObject struct {
+}
+
+type ListSuppliersResponseObject interface {
+	VisitListSuppliersResponse(w http.ResponseWriter) error
+}
+
+type ListSuppliers200JSONResponse SupplierList
+
+func (response ListSuppliers200JSONResponse) VisitListSuppliersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSuppliers401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSuppliers401ApplicationProblemPlusJSONResponse) VisitListSuppliersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSuppliers403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSuppliers403ApplicationProblemPlusJSONResponse) VisitListSuppliersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSupplierRequestObject struct {
+	Id RowID `json:"id"`
+}
+
+type GetSupplierResponseObject interface {
+	VisitGetSupplierResponse(w http.ResponseWriter) error
+}
+
+type GetSupplier200JSONResponse SupplierRecord
+
+func (response GetSupplier200JSONResponse) VisitGetSupplierResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSupplier400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetSupplier400ApplicationProblemPlusJSONResponse) VisitGetSupplierResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSupplier401ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSupplier401ApplicationProblemPlusJSONResponse) VisitGetSupplierResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSupplier403ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSupplier403ApplicationProblemPlusJSONResponse) VisitGetSupplierResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSupplier404ApplicationProblemPlusJSONResponse Problem
+
+func (response GetSupplier404ApplicationProblemPlusJSONResponse) VisitGetSupplierResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierAliasesRequestObject struct {
+	Id RowID `json:"id"`
+}
+
+type ListSupplierAliasesResponseObject interface {
+	VisitListSupplierAliasesResponse(w http.ResponseWriter) error
+}
+
+type ListSupplierAliases200JSONResponse SupplierAliasList
+
+func (response ListSupplierAliases200JSONResponse) VisitListSupplierAliasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierAliases400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSupplierAliases400ApplicationProblemPlusJSONResponse) VisitListSupplierAliasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierAliases401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierAliases401ApplicationProblemPlusJSONResponse) VisitListSupplierAliasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierAliases403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierAliases403ApplicationProblemPlusJSONResponse) VisitListSupplierAliasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierAliases404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierAliases404ApplicationProblemPlusJSONResponse) VisitListSupplierAliasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierInvoicesRequestObject struct {
+	Id RowID `json:"id"`
+}
+
+type ListSupplierInvoicesResponseObject interface {
+	VisitListSupplierInvoicesResponse(w http.ResponseWriter) error
+}
+
+type ListSupplierInvoices200JSONResponse SupplierInvoiceList
+
+func (response ListSupplierInvoices200JSONResponse) VisitListSupplierInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierInvoices400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSupplierInvoices400ApplicationProblemPlusJSONResponse) VisitListSupplierInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierInvoices401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierInvoices401ApplicationProblemPlusJSONResponse) VisitListSupplierInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierInvoices403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierInvoices403ApplicationProblemPlusJSONResponse) VisitListSupplierInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierInvoices404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierInvoices404ApplicationProblemPlusJSONResponse) VisitListSupplierInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierItemsRequestObject struct {
+	Id RowID `json:"id"`
+}
+
+type ListSupplierItemsResponseObject interface {
+	VisitListSupplierItemsResponse(w http.ResponseWriter) error
+}
+
+type ListSupplierItems200JSONResponse SupplierItemList
+
+func (response ListSupplierItems200JSONResponse) VisitListSupplierItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierItems400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSupplierItems400ApplicationProblemPlusJSONResponse) VisitListSupplierItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierItems401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierItems401ApplicationProblemPlusJSONResponse) VisitListSupplierItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierItems403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierItems403ApplicationProblemPlusJSONResponse) VisitListSupplierItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierItems404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierItems404ApplicationProblemPlusJSONResponse) VisitListSupplierItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierRelationshipsRequestObject struct {
+	Id RowID `json:"id"`
+}
+
+type ListSupplierRelationshipsResponseObject interface {
+	VisitListSupplierRelationshipsResponse(w http.ResponseWriter) error
+}
+
+type ListSupplierRelationships200JSONResponse SupplierRelationshipList
+
+func (response ListSupplierRelationships200JSONResponse) VisitListSupplierRelationshipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierRelationships400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSupplierRelationships400ApplicationProblemPlusJSONResponse) VisitListSupplierRelationshipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierRelationships401ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierRelationships401ApplicationProblemPlusJSONResponse) VisitListSupplierRelationshipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierRelationships403ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierRelationships403ApplicationProblemPlusJSONResponse) VisitListSupplierRelationshipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSupplierRelationships404ApplicationProblemPlusJSONResponse Problem
+
+func (response ListSupplierRelationships404ApplicationProblemPlusJSONResponse) VisitListSupplierRelationshipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSyncStatusRequestObject struct {
 }
 
@@ -1832,6 +3071,9 @@ func (response GetSyncStatus403ApplicationProblemPlusJSONResponse) VisitGetSyncS
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListExtractionModels The models a document can be extracted with, the default first; empty where cost intelligence is off.
+	// (GET /extraction-models)
+	ListExtractionModels(ctx context.Context, request ListExtractionModelsRequestObject) (ListExtractionModelsResponseObject, error)
 	// GetInventoryItem An inventory item, its current stock per location and metric, its suppliers and, with finance:read, its financials.
 	// (GET /inventory-items/{id})
 	GetInventoryItem(ctx context.Context, request GetInventoryItemRequestObject) (GetInventoryItemResponseObject, error)
@@ -1856,6 +3098,33 @@ type StrictServerInterface interface {
 	// GetSession The signed-in operator, their permissions, when the session ends and its CSRF token.
 	// (GET /session)
 	GetSession(ctx context.Context, request GetSessionRequestObject) (GetSessionResponseObject, error)
+	// GetSKUGuideline The SKU guideline version the reservation workflow applies, its code tables and its decisions.
+	// (GET /sku-guideline)
+	GetSKUGuideline(ctx context.Context, request GetSKUGuidelineRequestObject) (GetSKUGuidelineResponseObject, error)
+	// ListSKUReservations SKU reservations, newest first, a page at a time.
+	// (GET /sku-reservations)
+	ListSKUReservations(ctx context.Context, request ListSKUReservationsRequestObject) (ListSKUReservationsResponseObject, error)
+	// GetSKUReservation One SKU reservation, with the variant it matched or the variants it conflicts with.
+	// (GET /sku-reservations/{id})
+	GetSKUReservation(ctx context.Context, request GetSKUReservationRequestObject) (GetSKUReservationResponseObject, error)
+	// ListSuppliers Every supplier, by name.
+	// (GET /suppliers)
+	ListSuppliers(ctx context.Context, request ListSuppliersRequestObject) (ListSuppliersResponseObject, error)
+	// GetSupplier One supplier.
+	// (GET /suppliers/{id})
+	GetSupplier(ctx context.Context, request GetSupplierRequestObject) (GetSupplierResponseObject, error)
+	// ListSupplierAliases The names that resolve to a supplier on invoices (ADR 0010). Only where cost intelligence is on (404 finance_disabled otherwise).
+	// (GET /suppliers/{id}/aliases)
+	ListSupplierAliases(ctx context.Context, request ListSupplierAliasesRequestObject) (ListSupplierAliasesResponseObject, error)
+	// ListSupplierInvoices A supplier's approved invoices, newest first. Only where cost intelligence is on.
+	// (GET /suppliers/{id}/invoices)
+	ListSupplierInvoices(ctx context.Context, request ListSupplierInvoicesRequestObject) (ListSupplierInvoicesResponseObject, error)
+	// ListSupplierItems The inventory items attached to a supplier, with the catalog's current SKU and titles.
+	// (GET /suppliers/{id}/items)
+	ListSupplierItems(ctx context.Context, request ListSupplierItemsRequestObject) (ListSupplierItemsResponseObject, error)
+	// ListSupplierRelationships A supplier's effective-dated relationships with items, open first, with history (ADR 0010). Only where cost intelligence is on.
+	// (GET /suppliers/{id}/relationships)
+	ListSupplierRelationships(ctx context.Context, request ListSupplierRelationshipsRequestObject) (ListSupplierRelationshipsResponseObject, error)
 	// GetSyncStatus The latest catalog sync and the latest successful one. Read-only; a sync cannot be started from the API (ADR 0012, D6).
 	// (GET /sync-status)
 	GetSyncStatus(ctx context.Context, request GetSyncStatusRequestObject) (GetSyncStatusResponseObject, error)
@@ -1901,6 +3170,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListExtractionModels operation middleware
+func (sh *strictHandler) ListExtractionModels(w http.ResponseWriter, r *http.Request) {
+	var request ListExtractionModelsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListExtractionModels(ctx, request.(ListExtractionModelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListExtractionModels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListExtractionModelsResponseObject); ok {
+		if err := validResponse.VisitListExtractionModelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetInventoryItem operation middleware
@@ -2102,6 +3395,236 @@ func (sh *strictHandler) GetSession(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSessionResponseObject); ok {
 		if err := validResponse.VisitGetSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSKUGuideline operation middleware
+func (sh *strictHandler) GetSKUGuideline(w http.ResponseWriter, r *http.Request) {
+	var request GetSKUGuidelineRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSKUGuideline(ctx, request.(GetSKUGuidelineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSKUGuideline")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSKUGuidelineResponseObject); ok {
+		if err := validResponse.VisitGetSKUGuidelineResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSKUReservations operation middleware
+func (sh *strictHandler) ListSKUReservations(w http.ResponseWriter, r *http.Request, params ListSKUReservationsParams) {
+	var request ListSKUReservationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSKUReservations(ctx, request.(ListSKUReservationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSKUReservations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSKUReservationsResponseObject); ok {
+		if err := validResponse.VisitListSKUReservationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSKUReservation operation middleware
+func (sh *strictHandler) GetSKUReservation(w http.ResponseWriter, r *http.Request, id RowID) {
+	var request GetSKUReservationRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSKUReservation(ctx, request.(GetSKUReservationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSKUReservation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSKUReservationResponseObject); ok {
+		if err := validResponse.VisitGetSKUReservationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSuppliers operation middleware
+func (sh *strictHandler) ListSuppliers(w http.ResponseWriter, r *http.Request) {
+	var request ListSuppliersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSuppliers(ctx, request.(ListSuppliersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSuppliers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSuppliersResponseObject); ok {
+		if err := validResponse.VisitListSuppliersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSupplier operation middleware
+func (sh *strictHandler) GetSupplier(w http.ResponseWriter, r *http.Request, id RowID) {
+	var request GetSupplierRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSupplier(ctx, request.(GetSupplierRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSupplier")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSupplierResponseObject); ok {
+		if err := validResponse.VisitGetSupplierResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSupplierAliases operation middleware
+func (sh *strictHandler) ListSupplierAliases(w http.ResponseWriter, r *http.Request, id RowID) {
+	var request ListSupplierAliasesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSupplierAliases(ctx, request.(ListSupplierAliasesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSupplierAliases")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSupplierAliasesResponseObject); ok {
+		if err := validResponse.VisitListSupplierAliasesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSupplierInvoices operation middleware
+func (sh *strictHandler) ListSupplierInvoices(w http.ResponseWriter, r *http.Request, id RowID) {
+	var request ListSupplierInvoicesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSupplierInvoices(ctx, request.(ListSupplierInvoicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSupplierInvoices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSupplierInvoicesResponseObject); ok {
+		if err := validResponse.VisitListSupplierInvoicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSupplierItems operation middleware
+func (sh *strictHandler) ListSupplierItems(w http.ResponseWriter, r *http.Request, id RowID) {
+	var request ListSupplierItemsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSupplierItems(ctx, request.(ListSupplierItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSupplierItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSupplierItemsResponseObject); ok {
+		if err := validResponse.VisitListSupplierItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSupplierRelationships operation middleware
+func (sh *strictHandler) ListSupplierRelationships(w http.ResponseWriter, r *http.Request, id RowID) {
+	var request ListSupplierRelationshipsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSupplierRelationships(ctx, request.(ListSupplierRelationshipsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSupplierRelationships")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSupplierRelationshipsResponseObject); ok {
+		if err := validResponse.VisitListSupplierRelationshipsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
